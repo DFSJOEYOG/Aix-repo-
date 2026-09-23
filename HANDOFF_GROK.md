@@ -23,7 +23,7 @@ Build feature work on separate branches off `claude/real-comfy-img2img` or the l
 
 ## NOT verified / known failures
 
-1. **No real GPU run yet.** The Ryzen 5/Vega 8/6 GB specification in the original Claude handoff conflicts with Joe's earlier description of his Legion Slim 5 with an RTX GPU. Neither machine has been inspected in this session. Run a hardware audit on the actual target computer before deciding on local versus remote GPU. A rented GPU is an option, not a requirement established by these tests.
+1. **No real GPU run yet.** The development machine and the prospective GPU machine are separate devices. Do not use hardware observations from one to judge the other. Keep the browser/API on a modest machine and inspect the actual worker GPU and memory before choosing local inference. A rented GPU is optional.
 2. **No real model output yet** (see caveat above).
 3. **Hard 300 s job timeout** in `studio/jobs.py`. Slow hardware or a busy ComfyUI queue will fail valid jobs.
 4. **Restart marks in-flight jobs failed**, even though ComfyUI may still finish them (`prompt_id` is stored and could be resumed).
@@ -61,7 +61,7 @@ New features **add** fields. They never rename or remove existing ones.
 
 **T4: UI** (after T2/T3). Add an image upload, a denoise slider, mask painting on a canvas (export a white-on-black PNG), and expose steps/cfg/seed. Everything must go through the API contract.
 
-**T5: Cloud GPU runbook** (docs only). Exact steps to start a GPU pod with ComfyUI, drop an SD1.5 checkpoint into `models/checkpoints`, open the SSH tunnel `ssh -L 8188:127.0.0.1:8188 <pod>`, and run the studio locally on Windows. Must include a shutdown step so billing stops.
+**T5: Worker setup runbook** (docs only). Inspect the actual GPU worker's memory and run ComfyUI there if suitable. If no adequate worker is available, document a rented GPU pod, SSH tunnel, and shutdown step so billing stops. The browser/API can run separately.
 
 ## How to reproduce Claude's real-ComfyUI test
 
