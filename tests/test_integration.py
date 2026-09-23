@@ -1,4 +1,7 @@
 import json
+import base64
+import struct
+import zlib
 import tempfile
 import threading
 import time
@@ -15,9 +18,17 @@ from studio.tools import load_site
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082")
 
 
+def test_png():
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress((b"\0" + b"\x7f\x30\x30" * 256) * 256)) + chunk(b"IEND", b""))
+
+
 class FakeComfy(BaseHTTPRequestHandler):
     workflow = None
     checkpoints = ["test-model.safetensors"]
+    upload = None
 
     def log_message(self, *_):
         pass
@@ -39,7 +50,11 @@ class FakeComfy(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        FakeComfy.workflow = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/upload/image":
+            FakeComfy.upload = body
+            return self.send({"name": "uploaded-photo.png", "subfolder": "", "type": "input"})
+        FakeComfy.workflow = json.loads(body)
         self.send({"prompt_id": "prompt-1"})
 
     def send(self, payload):
@@ -62,6 +77,7 @@ class IntegrationTest(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.studio.server_port}"
         FakeComfy.checkpoints = ["test-model.safetensors"]
+        FakeComfy.upload = None
 
     def tearDown(self):
         for server in (self.studio, self.fake):
@@ -127,7 +143,7 @@ class IntegrationTest(unittest.TestCase):
 
     def test_tool_listing_and_phone_manifest(self):
         tools = self.get("/api/tools")
-        self.assertEqual([t["id"] for t in tools["tools"]], ["txt2img"])
+        self.assertEqual([t["id"] for t in tools["tools"]], ["txt2img", "img2img"])
         with urllib.request.urlopen(self.base + "/manifest.webmanifest") as response:
             self.assertEqual(response.headers.get_content_type(), "application/manifest+json")
             self.assertEqual(json.load(response)["display"], "standalone")
@@ -139,6 +155,40 @@ class IntegrationTest(unittest.TestCase):
         config.write_text('{"title":"Test","tools":["inpaint"]}')
         with self.assertRaisesRegex(ValueError, "implemented tool IDs"):
             load_site(config)
+
+    def test_img2img_upload_workflow_and_saved_input(self):
+        image = test_png()
+        payload = {"mode": "img2img", "prompt": "a blue kite", "init_image": base64.b64encode(image).decode(),
+                   "denoise": 0.35, "seed": 9}
+        req = urllib.request.Request(self.base + "/api/jobs", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req) as response:
+            job_id = json.load(response)["id"]
+        for _ in range(100):
+            job = self.get("/api/jobs/" + job_id)
+            if job["state"] in ("completed", "failed"):
+                break
+            time.sleep(.03)
+        self.assertEqual(job["state"], "completed", job["error"])
+        self.assertEqual((job["params"]["width"], job["params"]["height"]), (256, 256))
+        self.assertNotIn("init_image", job["params"])
+        self.assertIn(image, FakeComfy.upload)
+        graph = FakeComfy.workflow["prompt"]
+        self.assertEqual(graph["4"]["class_type"], "LoadImage")
+        self.assertEqual(graph["4"]["inputs"]["image"], "uploaded-photo.png")
+        self.assertEqual(graph["8"]["class_type"], "VAEEncode")
+        self.assertEqual(graph["5"]["inputs"]["latent_image"], ["8", 0])
+        self.assertEqual(graph["5"]["inputs"]["denoise"], 0.35)
+        with urllib.request.urlopen(self.base + job["input_url"]) as response:
+            self.assertEqual(response.read(), image)
+
+    def test_bad_starting_images_rejected(self):
+        for encoded in ("%not-base64", base64.b64encode(b"not-an-image").decode()):
+            body = json.dumps({"mode": "img2img", "prompt": "kite", "init_image": encoded}).encode()
+            req = urllib.request.Request(self.base + "/api/jobs", body, {"Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(req)
+            self.assertEqual(raised.exception.code, 400)
+        self.assertEqual(self.get("/api/jobs"), [])
 
 
 if __name__ == "__main__":

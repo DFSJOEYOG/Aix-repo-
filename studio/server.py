@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .comfy import ComfyClient
 from .jobs import JobStore, start_job
+from .images import decode_image
 from .tools import REGISTRY, load_site
 
 PAGE = Path(__file__).parent / "static" / "index.html"
@@ -16,7 +17,8 @@ STATIC = PAGE.parent
 def validate(body):
     if not isinstance(body, dict):
         raise ValueError("Expected a JSON object")
-    if body.get("mode", "txt2img") != "txt2img":
+    mode = body.get("mode", "txt2img")
+    if mode not in ("txt2img", "img2img"):
         raise ValueError("This tool is not implemented")
     prompt = body.get("prompt")
     negative = body.get("negative_prompt", "")
@@ -24,8 +26,18 @@ def validate(body):
         raise ValueError("Prompt must contain 1–2000 characters")
     if not isinstance(negative, str) or len(negative) > 2000:
         raise ValueError("Negative prompt must be at most 2000 characters")
-    values = {"mode": "txt2img", "prompt": prompt.strip(), "negative_prompt": negative}
+    values = {"mode": mode, "prompt": prompt.strip(), "negative_prompt": negative}
+    input_image = None
+    if mode == "img2img":
+        raw, width, height, extension = decode_image(body.get("init_image"))
+        denoise = body.get("denoise", 0.6)
+        if type(denoise) not in (int, float) or not 0.05 <= denoise <= 1:
+            raise ValueError("Denoise must be between 0.05 and 1")
+        values.update({"width": width, "height": height, "denoise": float(denoise), "input_extension": extension})
+        input_image = (raw, extension)
     for key, default, low, high in (("width", 512, 256, 1536), ("height", 512, 256, 1536), ("steps", 20, 1, 80)):
+        if mode == "img2img" and key in ("width", "height"):
+            continue
         value = body.get(key, default)
         if type(value) is not int or not low <= value <= high or key in ("width", "height") and value % 64:
             raise ValueError(f"Invalid {key}")
@@ -38,7 +50,7 @@ def validate(body):
     if type(cfg) not in (int, float) or not 1 <= cfg <= 20:
         raise ValueError("CFG must be between 1 and 20")
     values["cfg"] = float(cfg)
-    return values
+    return values, input_image
 
 
 def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url="http://127.0.0.1:8188", checkpoint="", job_timeout=300, site_config=None):
@@ -96,6 +108,15 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
             if len(parts) == 4 and parts[1:3] == ["api", "jobs"]:
                 job = store.get(parts[3])
                 return self.send(200, job) if job else self.send(404, {"error": "Job not found"})
+            if len(parts) == 5 and parts[1:3] == ["api", "jobs"] and parts[4] == "input":
+                try:
+                    image = store.input_image(parts[3])
+                except (OSError, ValueError):
+                    image = None
+                if not image:
+                    return self.send(404, {"error": "Starting image not found"})
+                raw, extension = image
+                return self.send(200, raw, "image/jpeg" if extension == ".jpg" else "image/png")
             if len(parts) == 4 and parts[1:3] == ["api", "images"]:
                 try:
                     image = store.image(parts[3])
@@ -115,13 +136,13 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(503, {"error": "Set CHECKPOINT_FILENAME before generation"})
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 16_384:
-                    raise ValueError("Request must be 1–16384 bytes")
-                params = validate(json.loads(self.rfile.read(length)))
+                if not 0 < length <= 14_100_000:
+                    raise ValueError("Request must be 1–14100000 bytes")
+                params, input_image = validate(json.loads(self.rfile.read(length)))
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.send(400, {"error": str(exc)})
-            if "txt2img" not in site["tools"]:
-                return self.send(403, {"error": "Generation tool is not enabled"})
-            return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout))
+            if params["mode"] not in site["tools"]:
+                return self.send(403, {"error": "Requested tool is not enabled"})
+            return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout, input_image))
 
     return ThreadingHTTPServer((host, port), Handler)

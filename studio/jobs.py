@@ -14,6 +14,7 @@ class JobStore:
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         (self.directory / "images").mkdir(exist_ok=True)
+        (self.directory / "inputs").mkdir(exist_ok=True)
         self.db_path = self.directory / "studio.sqlite3"
         self.lock = threading.RLock()
         with self.connection() as db:
@@ -30,9 +31,12 @@ class JobStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def create(self, params, checkpoint):
+    def create(self, params, checkpoint, input_image=None):
         job_id = str(uuid.uuid4())
         now = time.time()
+        if input_image is not None:
+            raw, extension = input_image
+            (self.directory / "inputs" / f"{job_id}{extension}").write_bytes(raw)
         with self.lock, self.connection() as db:
             db.execute("INSERT INTO jobs (id,state,params,checkpoint,created_at,updated_at) VALUES (?,?,?,?,?,?)",
                        (job_id, "queued", json.dumps(params), checkpoint, now, now))
@@ -59,9 +63,11 @@ class JobStore:
 
     @staticmethod
     def _serialize(row):
+        input_url = (f"/api/jobs/{row['id']}/input" if json.loads(row["params"]).get("mode") == "img2img" else None)
         return {"id": row["id"], "state": row["state"], "params": json.loads(row["params"]),
                 "checkpoint": row["checkpoint"], "prompt_id": row["prompt_id"],
                 "error": row["error"], "image_url": f"/api/images/{row['id']}" if row["image_path"] else None,
+                "input_url": input_url,
                 "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
     def image(self, job_id):
@@ -72,9 +78,16 @@ class JobStore:
         # Only paths formed from UUIDs by this application are opened.
         return (self.directory / "images" / f"{job_id}.png").read_bytes()
 
+    def input_image(self, job_id):
+        job = self.get(job_id)
+        if not job or job["params"].get("mode") != "img2img":
+            return None
+        extension = job["params"]["input_extension"]
+        return (self.directory / "inputs" / f"{job_id}{extension}").read_bytes(), extension
 
-def start_job(store, comfy, checkpoint, params, timeout=300):
-    job = store.create(params, checkpoint)
+
+def start_job(store, comfy, checkpoint, params, timeout=300, input_image=None):
+    job = store.create(params, checkpoint, input_image)
     threading.Thread(target=_run, args=(store, comfy, job["id"], checkpoint, params, timeout), daemon=True).start()
     return job
 
@@ -82,7 +95,11 @@ def start_job(store, comfy, checkpoint, params, timeout=300):
 def _run(store, comfy, job_id, checkpoint, params, timeout):
     try:
         store.update(job_id, "running")
-        prompt_id = comfy.submit(params, checkpoint, job_id)
+        input_filename = None
+        if params.get("mode") == "img2img":
+            raw, extension = store.input_image(job_id)
+            input_filename = comfy.upload_image(raw, f"{job_id}{extension}")
+        prompt_id = comfy.submit(params, checkpoint, job_id, input_filename)
         store.update(job_id, "running", prompt_id=prompt_id)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

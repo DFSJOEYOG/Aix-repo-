@@ -22,12 +22,13 @@ class Tool:
 
 REGISTRY = {
     "txt2img": Tool("txt2img", "Generate", "Create an image from a prompt", "prompt", "image/png"),
+    "img2img": Tool("img2img", "Edit photo (preview)", "Change an uploaded image with a prompt; real model test pending", "image+prompt", "image/png"),
 }
 
 
 def load_site(path=None):
     if path is None:
-        return {"title": "AI Creator Studio", "tools": ["txt2img"]}
+        return {"title": "AI Creator Studio", "tools": ["txt2img", "img2img"]}
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
         raise ValueError("Site config needs a nonempty title")
