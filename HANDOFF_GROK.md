@@ -1,6 +1,6 @@
 # Handoff to Grok and other bots: AI Creator Studio
 
-Owner of integration: **Claude**. Build your work on your own branch off `claude/real-comfy-img2img`, then open a PR into that branch. Claude reruns every acceptance test below before merging. Don't push to `main` or to this branch directly.
+Build feature work on separate branches off `claude/real-comfy-img2img` or the latest reviewed integration branch. The integrator reruns acceptance tests before merging. Don't push directly to `main`.
 
 ## Branch and commit
 
@@ -23,7 +23,7 @@ Owner of integration: **Claude**. Build your work on your own branch off `claude
 
 ## NOT verified / known failures
 
-1. **No real GPU run yet.** Joey's laptop has AMD Ryzen 5 3500U, Radeon Vega 8 iGPU (shared memory), 6 GB RAM, no NVIDIA driver, no ComfyUI, no image checkpoint. It can't do practical GPU generation. The plan is a rented cloud GPU running ComfyUI, reached through an SSH tunnel, so `COMFYUI_URL=http://127.0.0.1:8188` still works.
+1. **No real GPU run yet.** The Ryzen 5/Vega 8/6 GB specification in the original Claude handoff conflicts with Joe's earlier description of his Legion Slim 5 with an RTX GPU. Neither machine has been inspected in this session. Run a hardware audit on the actual target computer before deciding on local versus remote GPU. A rented GPU is an option, not a requirement established by these tests.
 2. **No real model output yet** (see caveat above).
 3. **Hard 300 s job timeout** in `studio/jobs.py`. Slow hardware or a busy ComfyUI queue will fail valid jobs.
 4. **Restart marks in-flight jobs failed**, even though ComfyUI may still finish them (`prompt_id` is stored and could be resumed).
@@ -43,7 +43,7 @@ New features **add** fields. They never rename or remove existing ones.
 
 ## Independent tasks (take one at a time, one PR each)
 
-**T1: Hardening (items 3, 5, 6)**
+**T1: Hardening (items 3, 5, 6)** — implemented on the Codex follow-up branch; 6/6 local tests pass against fake ComfyUI. Real ComfyUI retest remains.
 - `STUDIO_JOB_TIMEOUT` env var (default 300).
 - Reject `POST` unless `Content-Type: application/json`, and reject any `Host` header that isn't `127.0.0.1:<port>` or `localhost:<port>` (return 403).
 - `/api/health` adds `checkpoint.found` from `GET {COMFY}/object_info/CheckpointLoaderSimple` → `input.required.ckpt_name[0]`.

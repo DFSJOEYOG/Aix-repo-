@@ -11,6 +11,8 @@ def main():
         data_dir=Path(os.getenv("STUDIO_DATA_DIR", "data")),
         comfy_url=os.getenv("COMFYUI_URL", "http://127.0.0.1:8188"),
         checkpoint=os.getenv("CHECKPOINT_FILENAME", ""),
+        job_timeout=int(os.getenv("STUDIO_JOB_TIMEOUT", "300")),
+        site_config=os.getenv("STUDIO_SITE_CONFIG"),
     )
     print(f"Studio running at http://127.0.0.1:{server.server_port}", flush=True)
     try:
