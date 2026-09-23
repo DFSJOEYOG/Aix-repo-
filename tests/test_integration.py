@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from studio.server import create_server
+from studio.tools import load_site
 
 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082")
@@ -16,6 +17,7 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001
 
 class FakeComfy(BaseHTTPRequestHandler):
     workflow = None
+    checkpoints = ["test-model.safetensors"]
 
     def log_message(self, *_):
         pass
@@ -23,6 +25,9 @@ class FakeComfy(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/system_stats":
             return self.send({"system": {"devices": []}})
+        if self.path == "/object_info/CheckpointLoaderSimple":
+            return self.send({"CheckpointLoaderSimple": {"input": {"required": {
+                "ckpt_name": [FakeComfy.checkpoints]}}}})
         if self.path.startswith("/history/"):
             return self.send({"prompt-1": {"status": {"completed": True}, "outputs": {"7": {"images": [
                 {"filename": "result.png", "subfolder": "", "type": "output"}]}}}})
@@ -56,6 +61,7 @@ class IntegrationTest(unittest.TestCase):
         for server in (self.fake, self.studio):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.studio.server_port}"
+        FakeComfy.checkpoints = ["test-model.safetensors"]
 
     def tearDown(self):
         for server in (self.studio, self.fake):
@@ -71,6 +77,7 @@ class IntegrationTest(unittest.TestCase):
         health = self.get("/api/health")
         self.assertTrue(health["comfyui"]["reachable"])
         self.assertTrue(health["checkpoint"]["configured"])
+        self.assertTrue(health["checkpoint"]["found"])
         body = json.dumps({"prompt": "a red kite", "width": 512, "height": 512, "seed": 42}).encode()
         req = urllib.request.Request(self.base + "/api/jobs", body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req) as r:
@@ -97,6 +104,41 @@ class IntegrationTest(unittest.TestCase):
             urllib.request.urlopen(req)
         self.assertEqual(raised.exception.code, 400)
         self.assertEqual(self.get("/api/jobs"), [])
+
+    def test_rejects_wrong_content_type_and_host(self):
+        body = b'{"prompt":"a kite"}'
+        wrong_type = urllib.request.Request(self.base + "/api/jobs", body, {"Content-Type": "text/plain"})
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(wrong_type)
+        self.assertEqual(raised.exception.code, 415)
+        wrong_host = urllib.request.Request(self.base + "/api/jobs", body,
+                                            {"Content-Type": "application/json", "Host": "evil.com"})
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(wrong_host)
+        self.assertEqual(raised.exception.code, 403)
+        self.assertEqual(self.get("/api/jobs"), [])
+
+    def test_health_reports_missing_checkpoint(self):
+        FakeComfy.checkpoints = ["different.safetensors"]
+        health = self.get("/api/health")
+        self.assertTrue(health["comfyui"]["reachable"])
+        self.assertTrue(health["checkpoint"]["configured"])
+        self.assertFalse(health["checkpoint"]["found"])
+
+    def test_tool_listing_and_phone_manifest(self):
+        tools = self.get("/api/tools")
+        self.assertEqual([t["id"] for t in tools["tools"]], ["txt2img"])
+        with urllib.request.urlopen(self.base + "/manifest.webmanifest") as response:
+            self.assertEqual(response.headers.get_content_type(), "application/manifest+json")
+            self.assertEqual(json.load(response)["display"], "standalone")
+        with urllib.request.urlopen(self.base + "/icon.svg") as response:
+            self.assertIn(b"<svg", response.read())
+
+    def test_unimplemented_tool_rejected(self):
+        config = Path(self.tmp.name) / "site.json"
+        config.write_text('{"title":"Test","tools":["inpaint"]}')
+        with self.assertRaisesRegex(ValueError, "implemented tool IDs"):
+            load_site(config)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,10 @@ class ComfyClient:
     def status(self):
         return json.loads(self.request("/system_stats"))
 
+    def checkpoints(self):
+        info = json.loads(self.request("/object_info/CheckpointLoaderSimple"))
+        return info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
+
     def submit(self, params, checkpoint, client_id):
         graph = workflow(params, checkpoint)
         response = json.loads(self.request("/prompt", {"prompt": graph, "client_id": client_id}))

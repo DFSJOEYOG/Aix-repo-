@@ -25,6 +25,7 @@ Only bind this development service to loopback. It has no accounts or remote acc
 - Keep job state, generation parameters, provider errors, and output paths in SQLite across restarts.
 - Report ComfyUI reachability and checkpoint configuration separately from API availability.
 - Test end to end against a fake ComfyUI server without a GPU: `python -m unittest discover -s tests -v`.
+- Configure small sites from implemented modules with `STUDIO_SITE_CONFIG=site.example.json`; see [TOOL_CONTRACT.md](TOOL_CONTRACT.md). Only text-to-image exists so far.
 
 **Hardware boundary:** This build environment is a Linux container with no NVIDIA GPU and no installed ComfyUI. A real image generation smoke test must run on your machine. The fake service test verifies the protocol and image delivery, not visual quality or model compatibility.
 

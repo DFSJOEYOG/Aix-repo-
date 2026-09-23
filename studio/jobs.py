@@ -73,18 +73,18 @@ class JobStore:
         return (self.directory / "images" / f"{job_id}.png").read_bytes()
 
 
-def start_job(store, comfy, checkpoint, params):
+def start_job(store, comfy, checkpoint, params, timeout=300):
     job = store.create(params, checkpoint)
-    threading.Thread(target=_run, args=(store, comfy, job["id"], checkpoint, params), daemon=True).start()
+    threading.Thread(target=_run, args=(store, comfy, job["id"], checkpoint, params, timeout), daemon=True).start()
     return job
 
 
-def _run(store, comfy, job_id, checkpoint, params):
+def _run(store, comfy, job_id, checkpoint, params, timeout):
     try:
         store.update(job_id, "running")
         prompt_id = comfy.submit(params, checkpoint, job_id)
         store.update(job_id, "running", prompt_id=prompt_id)
-        deadline = time.monotonic() + 300
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             history = comfy.history(prompt_id)
             if history:
@@ -103,6 +103,6 @@ def _run(store, comfy, job_id, checkpoint, params):
                 store.update(job_id, "completed", image_path=target.name)
                 return
             time.sleep(0.75)
-        raise ComfyError("ComfyUI generation timed out after 5 minutes")
+        raise ComfyError(f"ComfyUI generation timed out after {timeout} seconds")
     except Exception as exc:
         store.update(job_id, "failed", error=str(exc)[:2000])
