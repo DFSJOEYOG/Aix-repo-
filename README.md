@@ -1,5 +1,7 @@
 # AI Creator Studio
 
+Two connected projects: the evolving modular photo/video editor and a virtual-influencer business using it. See [Product roadmap](PRODUCT_ROADMAP.md) for the full scope and update process, and [Creator studio brief](CREATOR_STUDIO_BRIEF.md) for the additional identity/content requirements.
+
 Current integration branch: **`codex/runtime-connection`**. See [Claude/Codex handoff](HANDOFF_CLAUDE_RUNTIME.md) for file ownership and the Kaggle worker contract. On Windows, `Check-AIX-PC.cmd` creates a hardware report; `Start-AIX.cmd` launches the local editor with Python 3.11+. Follow [model connection setup](HIDREAM_LOCAL_SETUP.md) to connect a tested ComfyUI worker.
 
 The private hosted browser edition is mirrored in [`web/`](web/) and described in [WEB_HOSTING.md](WEB_HOSTING.md). Its tools are browser based; it does not run AI models. [HIDREAM_LOCAL_SETUP.md](HIDREAM_LOCAL_SETUP.md) describes the new local HiDream-E1.1 editing path, its installation requirements and the model test still needed.
