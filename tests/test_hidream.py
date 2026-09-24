@@ -8,6 +8,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 
 from PIL import Image
 from studio.server import create_server
@@ -73,3 +74,33 @@ class HiDreamAPITest(unittest.TestCase):
     def test_no_local_model_reports_unavailable(self):
         from studio.hidream import HiDreamEditor
         self.assertIn("HIDREAM_E1_DIR", HiDreamEditor().availability())
+
+    def test_adapter_loads_official_module_once_and_calls_edit(self):
+        from types import SimpleNamespace
+        from pathlib import Path
+        from studio.hidream import HiDreamEditor
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Path(directory) / "official"
+            checkout.mkdir()
+            (checkout / "inference_e1_1.py").write_text("# test module placeholder")
+            model = Path(directory) / "model"
+            (model / "transformer").mkdir(parents=True)
+            (model / "transformer" / "diffusion_pytorch_model.safetensors.index.json").write_text("{}")
+            calls = []
+            def edit(photo, prompt, seed):
+                calls.append((Path(photo).read_bytes(), prompt, seed))
+                return Image.new("RGB", (3, 3), "red"), {}
+            official = SimpleNamespace(init_models=lambda: calls.append("init"), edit_image=edit)
+            fake_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True))
+            image = io.BytesIO()
+            Image.new("RGB", (3, 3), "blue").save(image, "PNG")
+            editor = HiDreamEditor(checkout, model)
+            with patch.dict("sys.modules", {"torch": fake_torch}), patch("studio.hidream.importlib.import_module", return_value=official):
+                first = editor.edit(image.getvalue(), "red hair", 7)
+                second = editor.edit(image.getvalue(), "smile", 8)
+            self.assertEqual(calls[0], "init")
+            self.assertEqual(calls[1], (image.getvalue(), "red hair", 7))
+            self.assertEqual(calls[2], (image.getvalue(), "smile", 8))
+            self.assertEqual(official.HIDREAM_E1_PATH, str(model))
+            self.assertEqual(Image.open(io.BytesIO(first)).getpixel((0, 0)), (255, 0, 0))
+            self.assertTrue(second.startswith(b"\x89PNG"))
