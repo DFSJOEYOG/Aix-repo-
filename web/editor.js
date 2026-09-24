@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),ops=window.photoOperations;
 const photo=$('photo'),overlay=$('mask'),view=photo.getContext('2d'),ink=overlay.getContext('2d');
-let input=null,result=null,tool='enhance',files=[],edits=[],strokes=[],drawing=null,cloneSource=null,pickingClone=false,showBefore=false,busy=false,stop=false;
+let pendingCommand=null,input=null,result=null,tool='enhance',files=[],edits=[],strokes=[],drawing=null,cloneSource=null,pickingClone=false,showBefore=false,busy=false,stop=false;
 function setStatus(text){$('status').textContent=text;}
 function message(text){const p=document.createElement('p');p.textContent=text;$('messages').append(p);while($('messages').children.length>4)$('messages').firstChild.remove();}
 function setBusy(value){busy=value;$('apply').disabled=value||!input;$('photos').disabled=value;$('compare').disabled=value||!result;$('use-result').disabled=value||!result;document.querySelectorAll('#tools button').forEach(b=>b.disabled=value);$('stop').hidden=!value||!$('bulk').checked;if(!value)$('stop').disabled=false;overlay.classList.toggle('painting',!value&&input&&!result&&['color','remove','clone','reshape'].includes(tool));}
@@ -20,7 +20,7 @@ $('clear-mask').onclick=$('clear-remove').onclick=$('clear-reshape').onclick=()=
 $('set-clone').onclick=()=>{if(!busy){pickingClone=true;cloneSource=null;strokes=[];$('clone-point-label').textContent='Tap a clean part of the photo.';drawMask();}};
 function loadImage(file){return new Promise((resolve,reject)=>{if(!['image/png','image/jpeg'].includes(file.type))return reject(Error('Choose PNG or JPEG.'));if(file.size>10*1024*1024)return reject(Error('Photo exceeds 10 MB.'));const url=URL.createObjectURL(file),image=new Image();image.onload=()=>{URL.revokeObjectURL(url);try{ops.validatePhoto(image);resolve(image);}catch(e){reject(e);}};image.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Could not open this photo.'));};image.src=url;});}
 function setInput(image){input=image;result=null;strokes=[];cloneSource=null;showBefore=false;preview(image);$('compare').textContent='Show before';$('download').hidden=true;setBusy(false);}
-$('photos').onchange=async()=>{try{const selected=Array.from($('photos').files);if(!selected.length)return;if(selected.length>20)throw Error('Select at most 20 photos.');const image=await loadImage(selected[0]);files=selected;setInput(image);$('filename').textContent=files.length===1?files[0].name:`${files.length} photos · first shown`;$('batch-status').textContent='';setStatus('Photo ready. Choose an edit and click Apply.');}catch(e){setStatus(e.message);}};
+$('photos').onchange=async()=>{try{const selected=Array.from($('photos').files);if(!selected.length)return;if(selected.length>20)throw Error('Select at most 20 photos.');const image=await loadImage(selected[0]);files=selected;setInput(image);$('filename').textContent=files.length===1?files[0].name:`${files.length} photos · first shown`;$('batch-status').textContent='';if(pendingCommand){const queued=pendingCommand;pendingCommand=null;runCommand(queued);}else setStatus('Photo ready. Choose an edit and click Apply.');}catch(e){setStatus(e.message);}};
 function apply(image){if(tool==='enhance')return ops.enhance(image,{target:Number($('target').value),strength:Number($('strength').value)});
 if(tool==='tone')return ops.tone(image,{brightness:Number($('brightness').value),contrast:Number($('contrast').value),saturation:Number($('saturation').value)});
 if(tool==='crop')return ops.crop(image,$('ratio').value);
@@ -33,6 +33,19 @@ $('apply').onclick=async()=>{if(busy||!input)return;if(result){setStatus('Click 
 $('stop').onclick=()=>{stop=true;$('stop').disabled=true;};
 $('compare').onclick=()=>{if(!result||busy)return;showBefore=!showBefore;preview(showBefore?result.before:result.image);$('compare').textContent=showBefore?'Show result':'Show before';};
 $('use-result').onclick=()=>{if(result&&!busy){setInput(result.image);files=[];$('filename').textContent='Previous result ready for another edit';setStatus('Result loaded for another edit.');}};
-$('chat-form').onsubmit=event=>{event.preventDefault();if(busy)return;const text=$('command').value,parsed=parseCommand(text);if(!parsed){message('Try: enhance 4k · hair red · brighten · black and white · crop square · resize 1200.');return;}setTool(parsed.tool);for(const [key,value] of Object.entries(parsed))if(key!=='tool'&&$(key)){$(key).value=value;$(key).dispatchEvent(new Event('input'));}message(parsed.tool==='color'?'Color selected. Brush over the area to tint, then Apply.':`${text}: settings selected. Upload a photo and click Apply.`);};
+function runCommand(parsed){
+ if(result&&!busy)setInput(result.image);
+ setTool(parsed.tool);
+ for(const [key,value] of Object.entries(parsed))if(key!=='tool'&&$(key)){$(key).value=value;$(key).dispatchEvent(new Event('input'));}
+ if(!input){pendingCommand=parsed;message('Upload a photo above to continue this edit.');return;}
+ if(['remove','color'].includes(parsed.tool)){
+   const instruction=parsed.tool==='remove'?`Brush over ${parsed.subject||'the object'} in the photo, then tap Apply edit.`:
+     `${parsed.needsColor?'Choose the color swatch, then ':' '}Brush over the hair or area to recolor, then tap Apply edit.`;
+   message(instruction);setStatus(instruction);return;
+ }
+ message(`${parsed.tool==='enhance'?'Enhancing':'Editing'} your photo now…`);
+ $('apply').click();
+}
+$('chat-form').onsubmit=event=>{event.preventDefault();if(busy)return;const parsed=parseCommand($('command').value);if(!parsed){message('Try: make 4k · remove phone · change hair color · crop square · resize 1200.');return;}runCommand(parsed);};
 if(document.modelContext?.registerTool){try{void Promise.resolve(document.modelContext.registerTool({name:'stage_photo_edit',title:'Choose photo edit',description:'Select a photo tool and its settings in the visible editor. Photo upload and applying the edit remain user actions.',inputSchema:{type:'object',properties:{command:{type:'string'}},required:['command'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:false},execute(input){if(!input||typeof input.command!=='string')throw Error('A command is required');const parsed=parseCommand(input.command);if(!parsed)throw Error('Unknown command');$('command').value=input.command;$('chat-form').requestSubmit();return{tool:parsed.tool,staged:true};}})).catch(()=>{});}catch{}}
 setTool('enhance');setBusy(false);

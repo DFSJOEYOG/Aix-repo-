@@ -1,13 +1,13 @@
 # AI Creator Studio
 
-The working private hosted browser edition is mirrored in [`web/`](web/) and described in [WEB_HOSTING.md](WEB_HOSTING.md). [HIDREAM_MODEL_NOTES.md](HIDREAM_MODEL_NOTES.md) covers the model family the user shared and the unimplemented worker integration.
+The private hosted browser edition is mirrored in [`web/`](web/) and described in [WEB_HOSTING.md](WEB_HOSTING.md). Its tools are browser based; it does not run AI models. [HIDREAM_LOCAL_SETUP.md](HIDREAM_LOCAL_SETUP.md) describes the new local HiDream-E1.1 editing path, its installation requirements and the model test still needed.
 
 
 A local first prompt to image studio. This milestone provides a working browser → API → ComfyUI → image path, with a persistent job history. No model, GPU, or ComfyUI is bundled.
 
 ## Photo editor
 
-The front page now has a top command helper, photo upload, enhancement, manual color brush, lighting controls, center crop, resize, comparison, download and saved history. Select **Use result for next edit** to chain edits. See [PHOTO_EDITOR_STATUS.md](PHOTO_EDITOR_STATUS.md) for exact capabilities, tests and limitations. The command helper selects settings and does not use an LLM. Existing generation tools are at `/generation`.
+The front page now has a top command helper, photo upload, enhancement, manual color brush, lighting controls, center crop, resize, comparison, download and saved history. Select **Use result for next edit** to chain edits. See [PHOTO_EDITOR_STATUS.md](PHOTO_EDITOR_STATUS.md) for exact capabilities, tests and limitations. The browser command helper runs known image commands automatically where possible but does not use an LLM or identify objects. Generation and GPU photo editing are at `/generation` on the local server.
 
 ## Try enhancement now (no GPU or ComfyUI needed)
 

@@ -65,7 +65,7 @@ class JobStore:
 
     @staticmethod
     def _serialize(row):
-        input_url = (f"/api/jobs/{row['id']}/input" if json.loads(row["params"]).get("mode") in ("img2img", "enhance", "adjust") else None)
+        input_url = (f"/api/jobs/{row['id']}/input" if json.loads(row["params"]).get("mode") in ("img2img", "ai_edit", "enhance", "adjust") else None)
         return {"id": row["id"], "state": row["state"], "params": json.loads(row["params"]),
                 "checkpoint": row["checkpoint"], "prompt_id": row["prompt_id"],
                 "error": row["error"], "image_url": f"/api/images/{row['id']}" if row["image_path"] else None,
@@ -82,20 +82,30 @@ class JobStore:
 
     def input_image(self, job_id):
         job = self.get(job_id)
-        if not job or job["params"].get("mode") not in ("img2img", "enhance", "adjust"):
+        if not job or job["params"].get("mode") not in ("img2img", "ai_edit", "enhance", "adjust"):
             return None
         extension = job["params"]["input_extension"]
         return (self.directory / "inputs" / f"{job_id}{extension}").read_bytes(), extension
 
 
-def start_job(store, comfy, checkpoint, params, timeout=300, input_image=None):
-    job = store.create(params, params.get("engine", "cpu-lanczos-unsharp") if params.get("mode") in ("enhance", "adjust") else checkpoint, input_image)
-    threading.Thread(target=_run, args=(store, comfy, job["id"], checkpoint, params, timeout), daemon=True).start()
+def start_job(store, comfy, checkpoint, params, timeout=300, input_image=None, hidream=None):
+    job = store.create(params, params.get("engine", "cpu-lanczos-unsharp") if params.get("mode") in ("enhance", "adjust", "ai_edit") else checkpoint, input_image)
+    threading.Thread(target=_run, args=(store, comfy, job["id"], checkpoint, params, timeout, hidream), daemon=True).start()
     return job
 
 
-def _run(store, comfy, job_id, checkpoint, params, timeout):
+def _run(store, comfy, job_id, checkpoint, params, timeout, hidream=None):
     try:
+        if params.get("mode") == "ai_edit":
+            store.update(job_id, "running")
+            raw, _ = store.input_image(job_id)
+            data = hidream.edit(raw, params["prompt"], params["seed"])
+            if len(data) > 30 * 1024 * 1024 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("HiDream returned an invalid or oversized PNG")
+            target = store.directory / "images" / f"{job_id}.png"
+            target.write_bytes(data)
+            store.update(job_id, "completed", image_path=target.name)
+            return
         if params.get("mode") in ("enhance", "adjust"):
             from .enhance import enhance
             # Process one full-resolution photo at a time to bound working memory.

@@ -27,9 +27,9 @@
   <label for="mode">Tool</label><select id="mode"><option value="txt2img">Generate</option></select>
   <div id="edit-controls" hidden><label for="source">Starting photo (PNG or JPEG)</label>
     <input id="source" type="file" accept="image/png,image/jpeg">
-    <label for="denoise">Change strength: <output id="denoise-value">0.60</output></label>
-    <input id="denoise" type="range" min="0.05" max="1" step="0.05" value="0.6">
-    <p>A lower value keeps more of the original. The photo is resized to fit within 1024 pixels for generation.</p></div>
+    <div id="denoise-controls"><label for="denoise">Change strength: <output id="denoise-value">0.60</output></label>
+    <input id="denoise" type="range" min="0.05" max="1" step="0.05" value="0.6"></div>
+    <p id="edit-hint">A lower value keeps more of the original. The photo is resized to fit within 1024 pixels for generation.</p></div>
   <div id="enhance-controls" hidden>
 <label for="photos">Photos (PNG or JPEG, up to 20)</label><input id="photos" type="file" accept="image/png,image/jpeg" multiple>
 <label for="target">Output size · longest edge</label><select id="target"><option value="1920">HD · 1920 pixels</option><option value="3840">4K · 3840 pixels</option></select>
@@ -72,7 +72,7 @@ function sourceBase64(file) {
     image.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Could not read that photo.'))}; image.src=url;
   });
 }
-$('mode').onchange=()=>{const mode=$('mode').value,edit=mode==='img2img',enhance=mode==='enhance';$('edit-controls').hidden=!edit;$('enhance-controls').hidden=!enhance;$('prompt-controls').hidden=enhance;$('prompt').required=!enhance;$('size-controls').hidden=edit||enhance;$('source').required=edit;$('photos').required=enhance;$('generate').textContent=enhance?'Enhance photos':'Generate image'};
+$('mode').onchange=()=>{const mode=$('mode').value,edit=mode==='img2img'||mode==='ai_edit',enhance=mode==='enhance';$('edit-controls').hidden=!edit;$('denoise-controls').hidden=mode==='ai_edit';$('edit-hint').textContent=mode==='ai_edit'?'HiDream E1.1 edits the uploaded image using your instruction. Requires a configured local CUDA GPU.':'A lower value keeps more of the original. The photo is resized to fit within 1024 pixels for generation.';$('enhance-controls').hidden=!enhance;$('prompt-controls').hidden=enhance;$('negative').parentElement.querySelector('label[for="negative"]').hidden=mode==='ai_edit';$('negative').hidden=mode==='ai_edit';$('prompt').required=!enhance;$('size-controls').hidden=edit||enhance;$('source').required=edit;$('photos').required=enhance;$('generate').textContent=enhance?'Enhance photos':edit?'Edit image':'Generate image'};
 $('strength').oninput=()=>$('strength-value').textContent=Math.round(Number($('strength').value)*100)+'%';
 function originalBase64(file){return new Promise((resolve,reject)=>{if(file.size>10*1024*1024)return reject(Error('Photo exceeds 10 MB'));const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('Could not read photo'));reader.readAsDataURL(file)})}
 $('denoise').oninput=()=>$('denoise-value').textContent=Number($('denoise').value).toFixed(2);
@@ -98,12 +98,13 @@ $('form').onsubmit=async event=>{
     }
     const body={mode:$('mode').value,prompt:$('prompt').value,negative_prompt:$('negative').value};
     if(body.mode==='img2img'){body.init_image=await sourceBase64($('source').files[0]);body.denoise=Number($('denoise').value)}
+    if(body.mode==='ai_edit')body.init_image=await originalBase64($('source').files[0]);
     else {body.width=Number($('width').value);body.height=Number($('height').value)}
     const job=await request('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});await watch(job.id);
   }
   catch(e) { $('status').textContent=e.message; } finally { $('generate').disabled=false; }
 };
-request('/api/health').then(h=>{$('health').textContent=`Enhancement runs locally. AI engine: ${h.comfyui.reachable?'connected':'offline'} · Checkpoint: ${h.checkpoint.configured?h.checkpoint.filename:'not configured'}`}).catch(e=>$('health').textContent=e.message);
+request('/api/health').then(h=>{$('health').textContent=`Enhancement runs locally. ComfyUI: ${h.comfyui.reachable?'connected':'offline'} · HiDream E1.1: ${h.hidream.ready?'ready':h.hidream.error}`}).catch(e=>$('health').textContent=e.message);
 request('/api/tools').then(s=>{document.title=s.title; document.querySelector('h1').textContent=s.title;
   $('mode').replaceChildren();for(const tool of s.tools.filter(t=>t.id!=="adjust")){const option=document.createElement('option');option.value=tool.id;option.textContent=tool.label;$('mode').append(option)}$('mode').onchange();
 }).catch(e=>$('status').textContent=e.message);

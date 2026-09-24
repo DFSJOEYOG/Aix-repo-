@@ -8,6 +8,7 @@ from pathlib import Path
 from .comfy import ComfyClient
 from .jobs import JobStore, start_job
 from .images import decode_image
+from .hidream import HiDreamEditor
 from .tools import REGISTRY, load_site
 
 PAGE = Path(__file__).parent / "static" / "index.html"
@@ -18,7 +19,7 @@ def validate(body):
     if not isinstance(body, dict):
         raise ValueError("Expected a JSON object")
     mode = body.get("mode", "txt2img")
-    if mode not in ("txt2img", "img2img", "enhance", "adjust"):
+    if mode not in ("txt2img", "img2img", "ai_edit", "enhance", "adjust"):
         raise ValueError("This tool is not implemented")
     if mode == "adjust":
         from .enhance import read_photo
@@ -51,8 +52,15 @@ def validate(body):
         raise ValueError("Negative prompt must be at most 2000 characters")
     values = {"mode": mode, "prompt": prompt.strip(), "negative_prompt": negative}
     input_image = None
-    if mode == "img2img":
+    if mode in ("img2img", "ai_edit"):
         raw, width, height, extension = decode_image(body.get("init_image"))
+        if mode == "ai_edit":
+            seed = body.get("seed", 3)
+            if type(seed) is not int or not 0 <= seed < 2**32:
+                raise ValueError("Seed must be a 32-bit unsigned integer")
+            values.update({"width": width, "height": height, "seed": seed,
+                           "input_extension": extension, "engine": "HiDream-E1.1"})
+            return values, (raw, extension)
         denoise = body.get("denoise", 0.6)
         if type(denoise) not in (int, float) or not 0.05 <= denoise <= 1:
             raise ValueError("Denoise must be between 0.05 and 1")
@@ -76,13 +84,14 @@ def validate(body):
     return values, input_image
 
 
-def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url="http://127.0.0.1:8188", checkpoint="", job_timeout=300, site_config=None):
+def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url="http://127.0.0.1:8188", checkpoint="", job_timeout=300, site_config=None, hidream=None):
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("Studio only supports loopback binding")
     if not isinstance(job_timeout, int) or not 1 <= job_timeout <= 86400:
         raise ValueError("STUDIO_JOB_TIMEOUT must be 1–86400 seconds")
     store = JobStore(data_dir)
     comfy = ComfyClient(comfy_url)
+    hidream = hidream or HiDreamEditor()
     site = load_site(site_config)
 
     class Handler(BaseHTTPRequestHandler):
@@ -126,7 +135,8 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 except Exception as exc:
                     reachable, error, found = False, str(exc), False
                 return self.send(200, {"api": "ready", "storage": "ready", "comfyui": {"reachable": reachable, "error": error},
-                                       "checkpoint": {"configured": bool(checkpoint), "filename": checkpoint or None, "found": found}})
+                                       "checkpoint": {"configured": bool(checkpoint), "filename": checkpoint or None, "found": found},
+                                       "hidream": {"ready": hidream.availability() is None, "error": hidream.availability()}})
             if path == "/api/jobs":
                 return self.send(200, store.list())
             if path == "/api/tools":
@@ -168,8 +178,10 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(400, {"error": str(exc)})
             if params["mode"] not in site["tools"]:
                 return self.send(403, {"error": "Requested tool is not enabled"})
-            if params["mode"] not in ("enhance", "adjust") and not checkpoint:
+            if params["mode"] == "ai_edit" and hidream.availability():
+                return self.send(503, {"error": hidream.availability()})
+            if params["mode"] not in ("enhance", "adjust", "ai_edit") and not checkpoint:
                 return self.send(503, {"error": "Set CHECKPOINT_FILENAME before generation"})
-            return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout, input_image))
+            return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout, input_image, hidream))
 
     return ThreadingHTTPServer((host, port), Handler)

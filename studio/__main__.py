@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 from .server import create_server
+from .hidream import HiDreamEditor
 
 
 def main():
@@ -13,6 +14,7 @@ def main():
         checkpoint=os.getenv("CHECKPOINT_FILENAME", ""),
         job_timeout=int(os.getenv("STUDIO_JOB_TIMEOUT", "300")),
         site_config=os.getenv("STUDIO_SITE_CONFIG"),
+        hidream=HiDreamEditor(os.getenv("HIDREAM_E1_DIR"), os.getenv("HIDREAM_E1_MODEL_DIR")),
     )
     print(f"Studio running at http://127.0.0.1:{server.server_port}", flush=True)
     try:
