@@ -18,8 +18,17 @@ def validate(body):
     if not isinstance(body, dict):
         raise ValueError("Expected a JSON object")
     mode = body.get("mode", "txt2img")
-    if mode not in ("txt2img", "img2img", "enhance"):
+    if mode not in ("txt2img", "img2img", "enhance", "adjust"):
         raise ValueError("This tool is not implemented")
+    if mode == "adjust":
+        from .enhance import read_photo
+        from .adjust import validate_adjust
+        raw, _, _, extension = decode_image(body.get("init_image"))
+        photo = read_photo(raw)
+        values = validate_adjust(body, photo.size)
+        values.update(mode=mode, prompt="Photo " + values["action"], engine="cpu-photo-adjust",
+                      width=photo.width, height=photo.height, input_extension=extension)
+        return values, (raw, extension)
     if mode == "enhance":
         from .enhance import read_photo
         raw, width, height, extension = decode_image(body.get("init_image"))
@@ -98,6 +107,10 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
             path = urllib.parse.urlsplit(self.path).path
             if path == "/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path == "/generation":
+                return self.send(200, (STATIC / "generation.html").read_bytes(), "text/html; charset=utf-8")
+            if path in ("/editor.js", "/editor.css", "/commands.js"):
+                return self.send(200, (STATIC / path[1:]).read_bytes(), "text/css" if path.endswith(".css") else "text/javascript")
             if path == "/manifest.webmanifest":
                 return self.send(200, (STATIC / "manifest.webmanifest").read_bytes(), "application/manifest+json")
             if path == "/icon.svg":
@@ -155,7 +168,7 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(400, {"error": str(exc)})
             if params["mode"] not in site["tools"]:
                 return self.send(403, {"error": "Requested tool is not enabled"})
-            if params["mode"] != "enhance" and not checkpoint:
+            if params["mode"] not in ("enhance", "adjust") and not checkpoint:
                 return self.send(503, {"error": "Set CHECKPOINT_FILENAME before generation"})
             return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout, input_image))
 

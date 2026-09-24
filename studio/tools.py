@@ -21,6 +21,7 @@ class Tool:
 
 
 REGISTRY = {
+    "adjust": Tool("adjust", "Photo adjustments", "Color brush, lighting, center crop and resize", "image", "image/png"),
     "enhance": Tool("enhance", "Enhance HD / 4K", "CPU resize and sharpen; single or bulk photos", "image", "image/png"),
     "txt2img": Tool("txt2img", "Generate", "Create an image from a prompt", "prompt", "image/png"),
     "img2img": Tool("img2img", "Edit photo (preview)", "Change an uploaded image with a prompt; real model test pending", "image+prompt", "image/png"),
@@ -29,7 +30,7 @@ REGISTRY = {
 
 def load_site(path=None):
     if path is None:
-        return {"title": "AI Creator Studio", "tools": ["enhance", "txt2img", "img2img"]}
+        return {"title": "AI Creator Studio", "tools": ["enhance", "adjust", "txt2img", "img2img"]}
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
         raise ValueError("Site config needs a nonempty title")

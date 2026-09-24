@@ -29,3 +29,7 @@ Potential next modules: `enhance`, `upscale`, `inpaint`, `remove-object`, and vi
 ## CPU enhancement
 
 POST /api/jobs accepts mode `enhance`, base64 `init_image`, target 1920 or 3840 (longest edge), and strength 0–1. No prompt, checkpoint or ComfyUI is required. It returns the existing job contract with `engine: cpu-lanczos-unsharp` in params. Source/result routes and restart persistence are shared with img2img. One CPU output is processed at a time. Bulk selection submits sequential jobs from the browser; keep the tab open. This is resizing/sharpening, not model-based restoration.
+
+## Photo adjustment API
+
+POST `/api/jobs` accepts `mode: adjust` with base64 `init_image` and `action`: `tone`, `color`, `crop` or `resize`. Tone uses brightness/contrast/saturation (0–2, default 1). Crop uses ratio 1:1, 4:3, 3:4, 16:9 or 9:16 and is centered. Resize uses integer `edge` (64–3840). Color uses `color` (#RRGGBB), `opacity` (0–1), and `strokes`: at most 100 objects with normalized `size` (.001–.3 of the shorter edge) and `points` ([[x,y],…], normalized 0–1, 10000 total maximum). The same job, history, source and PNG routes apply. Original orientation is normalized before selection coordinates are used. Color selection is manual.

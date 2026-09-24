@@ -2,6 +2,10 @@
 
 A local first prompt to image studio. This milestone provides a working browser → API → ComfyUI → image path, with a persistent job history. No model, GPU, or ComfyUI is bundled.
 
+## Photo editor
+
+The front page now has a top command helper, photo upload, enhancement, manual color brush, lighting controls, center crop, resize, comparison, download and saved history. Select **Use result for next edit** to chain edits. See [PHOTO_EDITOR_STATUS.md](PHOTO_EDITOR_STATUS.md) for exact capabilities, tests and limitations. The command helper selects settings and does not use an LLM. Existing generation tools are at `/generation`.
+
 ## Try enhancement now (no GPU or ComfyUI needed)
 
 Use branch `codex/img2img-preview`. In its directory run:
