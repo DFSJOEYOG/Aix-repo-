@@ -1,0 +1,45 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+
+const html=fs.readFileSync('studio/static/index.html','utf8');
+const ids=[...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]);
+const element=id=>({id,value:'',hidden:false,disabled:false,children:[],dataset:{},classList:{toggle(){},add(){},remove(){}},setAttribute(){},append(child){this.children.push(child)},replaceChildren(){this.children=[]},dispatchEvent(){this.oninput?.()},click(){return this.onclick?.()}});
+const elements=Object.fromEntries(ids.map(id=>[id,element(id)]));
+for(const name of ['photo','mask'])elements[name].getContext=()=>({clearRect(){}});
+const buttons=['enhance','ai_edit','color','tone','crop','resize'].map(name=>Object.assign(element(name),{dataset:{tool:name}}));
+const panels=buttons.map(button=>elements[button.dataset.tool+'-panel']);
+const document={getElementById:id=>elements[id],querySelectorAll:selector=>selector==='#tools button'?buttons:selector==='.panel'?panels:[],createElement:element};
+let modelReady=false;
+const fetch=async path=>({ok:true,json:async()=>path==='/api/tools'?{tools:[{id:'enhance'},{id:'adjust'},{id:'ai_edit'}]}:path==='/api/health'?{hidream:{ready:modelReady,error:modelReady?null:'No CUDA GPU'}}:[]});
+const sandbox={document,window:{},fetch,URL:{},setTimeout,Event:function(){}};
+sandbox.window=sandbox;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync('studio/static/commands.js','utf8'),sandbox);
+vm.runInContext(fs.readFileSync('studio/static/editor.js','utf8'),sandbox);
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+(async()=>{
+  await tick();
+  assert.equal(buttons[1].disabled,true);
+  elements.command.value='remove phone';
+  await elements['chat-form'].onsubmit({preventDefault(){}});
+  assert.match(elements.messages.children.at(-1).textContent,/No CUDA GPU/);
+
+  modelReady=true;
+  const health=await fetch('/api/health').then(response=>response.json());
+  vm.runInContext('aiAvailable=true;aiIssue="";setBusy(false)',sandbox);
+  assert.equal(health.hidream.ready,true);
+  assert.equal(buttons[1].disabled,false);
+  vm.runInContext('source={size:100};',sandbox);
+  let applied=0;
+  elements.apply.click=()=>{applied++};
+  await elements['chat-form'].onsubmit({preventDefault(){}});
+  assert.equal(vm.runInContext('tool',sandbox),'ai_edit');
+  assert.equal(elements['ai-prompt'].value,'remove phone');
+  assert.equal(vm.runInContext('settings().prompt',sandbox),'remove phone');
+  assert.equal(applied,1);
+  elements.command.value='change hair color to red';
+  await elements['chat-form'].onsubmit({preventDefault(){}});
+  assert.equal(elements['ai-prompt'].value,'change hair color to red');
+  console.log('Local command routing and unavailable-model message pass');
+})().catch(error=>{console.error(error);process.exitCode=1});

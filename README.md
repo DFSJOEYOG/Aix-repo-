@@ -7,7 +7,7 @@ A local first prompt to image studio. This milestone provides a working browser 
 
 ## Photo editor
 
-The front page now has a top command helper, photo upload, enhancement, manual color brush, lighting controls, center crop, resize, comparison, download and saved history. Select **Use result for next edit** to chain edits. See [PHOTO_EDITOR_STATUS.md](PHOTO_EDITOR_STATUS.md) for exact capabilities, tests and limitations. The browser command helper runs known image commands automatically where possible but does not use an LLM or identify objects. Generation and GPU photo editing are at `/generation` on the local server.
+The front page now has a top command helper, photo upload, enhancement, manual color brush, lighting controls, center crop, resize, comparison, download and saved history. Select **Use result for next edit** to chain edits. See [PHOTO_EDITOR_STATUS.md](PHOTO_EDITOR_STATUS.md) for exact capabilities, tests and limitations. The local server front page routes natural-language photo edit instructions to HiDream E1.1 when a CUDA model is configured; otherwise it explains why AI editing is unavailable. Manual image commands work independently. The hosted static site has only browser tools. Generation and GPU photo editing are also available at `/generation` on the local server.
 
 ## Try enhancement now (no GPU or ComfyUI needed)
 
