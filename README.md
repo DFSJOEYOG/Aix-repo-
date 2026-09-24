@@ -1,5 +1,8 @@
 # AI Creator Studio
 
+The working private hosted browser edition is mirrored in [`web/`](web/) and described in [WEB_HOSTING.md](WEB_HOSTING.md). [HIDREAM_MODEL_NOTES.md](HIDREAM_MODEL_NOTES.md) covers the model family the user shared and the unimplemented worker integration.
+
+
 A local first prompt to image studio. This milestone provides a working browser → API → ComfyUI → image path, with a persistent job history. No model, GPU, or ComfyUI is bundled.
 
 ## Photo editor
