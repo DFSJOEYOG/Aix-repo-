@@ -2,7 +2,22 @@
 
 A local first prompt to image studio. This milestone provides a working browser → API → ComfyUI → image path, with a persistent job history. No model, GPU, or ComfyUI is bundled.
 
-## Run
+## Try enhancement now (no GPU or ComfyUI needed)
+
+Use branch `codex/img2img-preview`. In its directory run:
+
+```powershell
+py -m pip install -r requirements.txt
+py -m studio
+```
+
+Open http://127.0.0.1:8765 on that computer. Choose **Enhance HD / 4K**, select up to 20 photos, choose output size and sharpness, then click Enhance photos. Each result has an original/result toggle and PNG download. Keep the page open for the bulk queue.
+
+This is CPU Lanczos resizing plus unsharp masking, not AI detail restoration. HD/4K means 1920/3840 pixels on the longest edge, preserving proportions, including downscaling larger inputs. Inputs are PNG/JPEG up to 10 MB, 4096 pixels per edge and 16 megapixels. Outputs omit photo metadata. History and original inputs stay on the host in `data/`.
+
+Phone access still requires a private connection; there is no hosted phone URL yet.
+
+## Run AI generation
 
 1. Install and start ComfyUI on your own machine; put a compatible checkpoint in `ComfyUI/models/checkpoints/`.
 2. In this directory set `COMFYUI_URL=http://127.0.0.1:8188` and `CHECKPOINT_FILENAME` to the exact checkpoint filename listed in ComfyUI.
@@ -31,4 +46,4 @@ Only bind this development service to loopback. It has no accounts or remote acc
 
 ## Next milestone for Claude
 
-Run image-to-image against real ComfyUI with a compatible checkpoint, compare the generated result with the input, and test the phone UI in a browser. Then build masked inpainting and enhancement as separate tools. See [HANDOFF.md](HANDOFF.md).
+Run image-to-image against real ComfyUI with a compatible checkpoint, compare the generated result with the input, and test the phone UI in a browser. Then build masked inpainting and model-based detail restoration as separate tools. See [HANDOFF.md](HANDOFF.md).

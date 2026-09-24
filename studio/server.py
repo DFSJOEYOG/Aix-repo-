@@ -1,4 +1,4 @@
-"""Loopback HTTP server and JSON API. No external Python packages required."""
+"""Loopback HTTP server and JSON API. CPU enhancement and optional ComfyUI generation."""
 import json
 import secrets
 import urllib.parse
@@ -18,8 +18,22 @@ def validate(body):
     if not isinstance(body, dict):
         raise ValueError("Expected a JSON object")
     mode = body.get("mode", "txt2img")
-    if mode not in ("txt2img", "img2img"):
+    if mode not in ("txt2img", "img2img", "enhance"):
         raise ValueError("This tool is not implemented")
+    if mode == "enhance":
+        from .enhance import read_photo
+        raw, width, height, extension = decode_image(body.get("init_image"))
+        photo = read_photo(raw)
+        width, height = photo.size
+        target = body.get("target", 1920)
+        strength = body.get("strength", 0.5)
+        if type(target) is not int or target not in (1920, 3840):
+            raise ValueError("Target must be 1920 or 3840 pixels")
+        if type(strength) not in (int, float) or not 0 <= strength <= 1:
+            raise ValueError("Strength must be between 0 and 1")
+        return {"mode": mode, "prompt": "Enhance photo", "target": target,
+                "strength": strength, "width": width, "height": height,
+                "input_extension": extension, "engine": "cpu-lanczos-unsharp"}, (raw, extension)
     prompt = body.get("prompt")
     negative = body.get("negative_prompt", "")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
@@ -132,8 +146,6 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(404, {"error": "Not found"})
             if self.headers.get("Content-Type", "").split(";", 1)[0].lower() != "application/json":
                 return self.send(415, {"error": "Content-Type must be application/json"})
-            if not checkpoint:
-                return self.send(503, {"error": "Set CHECKPOINT_FILENAME before generation"})
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 14_100_000:
@@ -143,6 +155,8 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(400, {"error": str(exc)})
             if params["mode"] not in site["tools"]:
                 return self.send(403, {"error": "Requested tool is not enabled"})
+            if params["mode"] != "enhance" and not checkpoint:
+                return self.send(503, {"error": "Set CHECKPOINT_FILENAME before generation"})
             return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout, input_image))
 
     return ThreadingHTTPServer((host, port), Handler)

@@ -22,7 +22,7 @@
   #history button { max-width:220px; text-align:left; overflow:hidden; text-overflow:ellipsis; background:#2f394f; color:#fff; margin:0 }
   @media(max-width:750px) { main { grid-template-columns:1fr } body { padding:1rem } }
 </style>
-<h1>AI Creator Studio</h1><p>Local generation through your ComfyUI installation.</p>
+<h1>AI Creator Studio</h1><p>Enhance photos on this computer, or edit with your connected AI engine.</p>
 <main><section><form id="form">
   <label for="mode">Tool</label><select id="mode"><option value="txt2img">Generate</option></select>
   <div id="edit-controls" hidden><label for="source">Starting photo (PNG or JPEG)</label>
@@ -30,22 +30,30 @@
     <label for="denoise">Change strength: <output id="denoise-value">0.60</output></label>
     <input id="denoise" type="range" min="0.05" max="1" step="0.05" value="0.6">
     <p>A lower value keeps more of the original. The photo is resized to fit within 1024 pixels for generation.</p></div>
-  <label for="prompt">Prompt</label><textarea id="prompt" maxlength="2000" required placeholder="Describe an image..."></textarea>
-  <label for="negative">Negative prompt</label><textarea id="negative" maxlength="2000" placeholder="Optional"></textarea>
+  <div id="enhance-controls" hidden>
+<label for="photos">Photos (PNG or JPEG, up to 20)</label><input id="photos" type="file" accept="image/png,image/jpeg" multiple>
+<label for="target">Output size · longest edge</label><select id="target"><option value="1920">HD · 1920 pixels</option><option value="3840">4K · 3840 pixels</option></select>
+<label for="strength">Sharpness: <output id="strength-value">50%</output></label><input id="strength" type="range" min="0" max="1" step="0.05" value="0.5">
+<p>Resize and sharpen without a GPU. Keeps proportions; does not generate missing detail. Maximum 10 MB and 16 megapixels per photo.</p>
+</div><div id="prompt-controls"><label for="prompt">Prompt</label><textarea id="prompt" maxlength="2000" required placeholder="Describe an image..."></textarea>
+  <label for="negative">Negative prompt</label><textarea id="negative" maxlength="2000" placeholder="Optional"></textarea></div>
   <div class="row" id="size-controls"><div><label for="width">Width</label><input id="width" type="number" min="256" max="1536" step="64" value="512"></div>
   <div><label for="height">Height</label><input id="height" type="number" min="256" max="1536" step="64" value="512"></div></div>
   <button id="generate">Generate image</button>
 </form><p id="health"></p></section>
-<section><div id="preview"><p>Your generated image will appear here.</p></div><p id="status" role="status"></p></section></main>
+<section><div id="preview"><p>Your generated image will appear here.</p></div><p id="status" role="status"></p><div id="result-actions"></div><p id="batch-status" role="status"></p></section></main>
 <h2>History</h2><div id="history"></div>
 <script>
 const $ = id => document.getElementById(id);
 async function request(path, options) { const r=await fetch(path,options); const data=await r.json(); if(!r.ok) throw Error(data.error||`HTTP ${r.status}`); return data; }
 function show(job) {
   $('status').textContent=`${job.state.toUpperCase()} · ${job.params.prompt}${job.error ? ' · '+job.error : ''}`;
-  $('preview').replaceChildren();
-  if(job.image_url) { const img=document.createElement('img'); img.src=job.image_url; img.alt=job.params.prompt; $('preview').append(img); }
-  else { const p=document.createElement('p'); p.textContent=job.state==='failed'?'Generation failed. See status above.':'Waiting for ComfyUI...'; $('preview').append(p); }
+  $('preview').replaceChildren(); $('result-actions').replaceChildren();
+  if(job.image_url) { const img=document.createElement('img'); img.src=job.image_url; img.alt=job.params.prompt; $('preview').append(img);
+    const link=document.createElement('a');link.href=job.image_url;link.download=`studio-${job.id}.png`;link.textContent='Download PNG';link.style.color='#c9b3ff';$('result-actions').append(link);
+    if(job.input_url){const toggle=document.createElement('button');let original=false;toggle.type='button';toggle.textContent='Show original';toggle.onclick=()=>{original=!original;img.src=original?job.input_url:job.image_url;toggle.textContent=original?'Show result':'Show original'};$('result-actions').append(toggle)}
+  }
+  else { const p=document.createElement('p'); p.textContent=job.state==='failed'?'Generation failed. See status above.':'Processing photo…'; $('preview').append(p); }
 }
 async function history() {
   const jobs=await request('/api/jobs'); $('history').replaceChildren();
@@ -64,23 +72,38 @@ function sourceBase64(file) {
     image.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Could not read that photo.'))}; image.src=url;
   });
 }
-$('mode').onchange=()=>{const edit=$('mode').value==='img2img';$('edit-controls').hidden=!edit;$('size-controls').hidden=edit;$('source').required=edit};
+$('mode').onchange=()=>{const mode=$('mode').value,edit=mode==='img2img',enhance=mode==='enhance';$('edit-controls').hidden=!edit;$('enhance-controls').hidden=!enhance;$('prompt-controls').hidden=enhance;$('prompt').required=!enhance;$('size-controls').hidden=edit||enhance;$('source').required=edit;$('photos').required=enhance;$('generate').textContent=enhance?'Enhance photos':'Generate image'};
+$('strength').oninput=()=>$('strength-value').textContent=Math.round(Number($('strength').value)*100)+'%';
+function originalBase64(file){return new Promise((resolve,reject)=>{if(file.size>10*1024*1024)return reject(Error('Photo exceeds 10 MB'));const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('Could not read photo'));reader.readAsDataURL(file)})}
 $('denoise').oninput=()=>$('denoise-value').textContent=Number($('denoise').value).toFixed(2);
 async function watch(id) {
   for(;;) { const job=await request('/api/jobs/'+id); show(job); if(['completed','failed'].includes(job.state)) break; await new Promise(r=>setTimeout(r,1100)); }
-  $('generate').disabled=false; await history();
+  await history();
+  return await request('/api/jobs/'+id);
 }
 $('form').onsubmit=async event=>{
   event.preventDefault(); $('generate').disabled=true;
   try {
+    if($('mode').value==='enhance'){
+      const files=Array.from($('photos').files);if(!files.length||files.length>20)throw Error('Select between 1 and 20 photos.');
+      let completed=0,failed=0;
+      for(const [index,file] of files.entries()){
+        $('batch-status').textContent=`Processing ${index+1} of ${files.length}: ${file.name}`;
+        try{const body={mode:'enhance',target:Number($('target').value),strength:Number($('strength').value),init_image:await originalBase64(file)};
+          const job=await request('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+          const result=await watch(job.id);if(result.state==='completed')completed++;else failed++;
+        }catch(e){failed++;$('status').textContent=`${file.name}: ${e.message}`}
+      }
+      $('batch-status').textContent=`Finished: ${completed} completed, ${failed} failed. Open results from History to download.`;return;
+    }
     const body={mode:$('mode').value,prompt:$('prompt').value,negative_prompt:$('negative').value};
     if(body.mode==='img2img'){body.init_image=await sourceBase64($('source').files[0]);body.denoise=Number($('denoise').value)}
     else {body.width=Number($('width').value);body.height=Number($('height').value)}
     const job=await request('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});await watch(job.id);
   }
-  catch(e) { $('status').textContent=e.message; $('generate').disabled=false; }
+  catch(e) { $('status').textContent=e.message; } finally { $('generate').disabled=false; }
 };
-request('/api/health').then(h=>{$('health').textContent=`ComfyUI: ${h.comfyui.reachable?'connected':'offline'} · Checkpoint: ${h.checkpoint.configured?h.checkpoint.filename:'not configured'}`}).catch(e=>$('health').textContent=e.message);
+request('/api/health').then(h=>{$('health').textContent=`Enhancement runs locally. AI engine: ${h.comfyui.reachable?'connected':'offline'} · Checkpoint: ${h.checkpoint.configured?h.checkpoint.filename:'not configured'}`}).catch(e=>$('health').textContent=e.message);
 request('/api/tools').then(s=>{document.title=s.title; document.querySelector('h1').textContent=s.title;
   $('mode').replaceChildren();for(const tool of s.tools){const option=document.createElement('option');option.value=tool.id;option.textContent=tool.label;$('mode').append(option)}$('mode').onchange();
 }).catch(e=>$('status').textContent=e.message);

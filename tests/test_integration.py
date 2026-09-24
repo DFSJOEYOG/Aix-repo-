@@ -143,7 +143,7 @@ class IntegrationTest(unittest.TestCase):
 
     def test_tool_listing_and_phone_manifest(self):
         tools = self.get("/api/tools")
-        self.assertEqual([t["id"] for t in tools["tools"]], ["txt2img", "img2img"])
+        self.assertEqual([t["id"] for t in tools["tools"]], ["enhance", "txt2img", "img2img"])
         with urllib.request.urlopen(self.base + "/manifest.webmanifest") as response:
             self.assertEqual(response.headers.get_content_type(), "application/manifest+json")
             self.assertEqual(json.load(response)["display"], "standalone")

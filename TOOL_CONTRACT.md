@@ -25,3 +25,7 @@ The mobile-responsive browser shell has a web app manifest and can later be inst
 5. List its ID in a site JSON config. Different sites can combine existing modules, for example enhancement + inpainting or object removal + enlargement, once those modules pass their tests.
 
 Potential next modules: `enhance`, `upscale`, `inpaint`, `remove-object`, and video tools. Model dependencies and expected hardware must be specified by each module. A regular image resize must not be labeled AI enhancement. Video needs its own job duration and output handling.
+
+## CPU enhancement
+
+POST /api/jobs accepts mode `enhance`, base64 `init_image`, target 1920 or 3840 (longest edge), and strength 0–1. No prompt, checkpoint or ComfyUI is required. It returns the existing job contract with `engine: cpu-lanczos-unsharp` in params. Source/result routes and restart persistence are shared with img2img. One CPU output is processed at a time. Bulk selection submits sequential jobs from the browser; keep the tab open. This is resizing/sharpening, not model-based restoration.
