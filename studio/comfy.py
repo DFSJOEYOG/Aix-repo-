@@ -9,22 +9,40 @@ class ComfyError(Exception):
     pass
 
 
+class NoCredentialRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ComfyError("Authenticated ComfyUI requests may not redirect; use the worker's direct HTTPS URL")
+
+
 class ComfyClient:
-    def __init__(self, base_url, timeout=10):
+    def __init__(self, base_url, timeout=10, api_key=None):
         parsed = urllib.parse.urlparse(base_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise ValueError("COMFYUI_URL must be an HTTP(S) URL")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("COMFYUI_URL must not contain credentials, query parameters or a fragment")
+        if api_key and (not isinstance(api_key, str) or "\n" in api_key or "\r" in api_key):
+            raise ValueError("Invalid COMFYUI_API_KEY")
+        if api_key and parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise ValueError("An authenticated remote ComfyUI connection requires HTTPS")
         # Never use user supplied URLs; this base comes only from server configuration.
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.auth_headers = {"Authorization": "Bearer " + api_key} if api_key else {}
+        self.opener = urllib.request.build_opener(NoCredentialRedirect()) if api_key else urllib.request.build_opener()
 
-    def request(self, path, body=None):
+    def request(self, path, body=None, max_bytes=32 * 1024 * 1024):
         data = json.dumps(body).encode() if body is not None else None
-        request = urllib.request.Request(self.base_url + path, data=data,
-                                         headers={"Content-Type": "application/json"} if data else {})
+        headers = dict(self.auth_headers)
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(self.base_url + path, data=data, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return response.read()
+            with self.opener.open(request, timeout=self.timeout) as response:
+                data = response.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ComfyError("ComfyUI response exceeds the size limit")
+                return data
         except Exception as exc:
             raise ComfyError(f"ComfyUI request failed: {exc}") from exc
 
@@ -43,9 +61,9 @@ class ComfyClient:
         parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\nContent-Type: image/{'jpeg' if filename.endswith('.jpg') else 'png'}\r\n\r\n".encode())
         parts.extend((image, f"\r\n--{boundary}--\r\n".encode()))
         request = urllib.request.Request(self.base_url + "/upload/image", data=b"".join(parts),
-                                         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+                                         headers={**self.auth_headers, "Content-Type": f"multipart/form-data; boundary={boundary}"})
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with self.opener.open(request, timeout=self.timeout) as response:
                 uploaded = json.load(response)
         except Exception as exc:
             raise ComfyError(f"ComfyUI image upload failed: {exc}") from exc
@@ -56,12 +74,18 @@ class ComfyClient:
 
     def submit(self, params, checkpoint, client_id, input_filename=None):
         graph = workflow(params, checkpoint, input_filename)
+        return self.submit_graph(graph, client_id)
+
+    def submit_graph(self, graph, client_id):
         response = json.loads(self.request("/prompt", {"prompt": graph, "client_id": client_id}))
         if response.get("node_errors"):
             raise ComfyError(f"Workflow rejected: {response['node_errors']}")
         if not isinstance(response.get("prompt_id"), str):
             raise ComfyError(f"Missing prompt_id in ComfyUI response: {response}")
         return response["prompt_id"]
+
+    def object_info(self):
+        return json.loads(self.request("/object_info"))
 
     def history(self, prompt_id):
         value = json.loads(self.request("/history/" + urllib.parse.quote(prompt_id, safe="")))

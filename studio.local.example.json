@@ -1,0 +1,7 @@
+{
+  "COMFYUI_URL": "http://127.0.0.1:8188",
+  "STUDIO_AI_WORKFLOW": "workflows/hidream-e1-1.json",
+  "STUDIO_JOB_TIMEOUT": 600,
+  "STUDIO_PORT": 8765,
+  "STUDIO_DATA_DIR": "data"
+}

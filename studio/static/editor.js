@@ -6,7 +6,7 @@ async function api(path,options){const response=await fetch(path,options);const 
 function message(text){const p=document.createElement('p');p.textContent=text;$('messages').append(p);while($('messages').children.length>4)$('messages').firstChild.remove();}
 function status(text){$('status').textContent=text;}
 function setBusy(value){busy=value;$('apply').disabled=value||!source||(tool==='ai_edit'&&!aiAvailable);document.querySelectorAll('#tools button').forEach(b=>{const mode=b.dataset.tool==='enhance'?'enhance':b.dataset.tool==='ai_edit'?'ai_edit':'adjust';b.disabled=value||!enabled.has(mode)||(mode==='ai_edit'&&!aiAvailable)});$('photos').disabled=value;$('use-result').disabled=value||!result;$('compare').disabled=value||!result||!result.input_url;$('stop').hidden=!value||!$('bulk').checked;if(!value)$('stop').disabled=false;mask.classList.toggle('painting',tool==='color'&&!value&&!result);}
-function setTool(value){if(busy)return;const mode=value==='enhance'?'enhance':value==='ai_edit'?'ai_edit':'adjust';if(!enabled.has(mode)){message('That tool is disabled in this site configuration.');return;}if(mode==='ai_edit'&&!aiAvailable){message(aiIssue);return;}tool=value;for(const button of document.querySelectorAll('#tools button'))button.setAttribute('aria-pressed',String(button.dataset.tool===tool));for(const panel of document.querySelectorAll('.panel'))panel.hidden=panel.id!==`${tool}-panel`;setBusy(false);paintMask();}
+function setTool(value){if(busy)return false;const mode=value==='enhance'?'enhance':value==='ai_edit'?'ai_edit':'adjust';if(!enabled.has(mode)){message('That tool is disabled in this site configuration.');return false;}if(mode==='ai_edit'&&!aiAvailable){message(aiIssue);return false;}tool=value;for(const button of document.querySelectorAll('#tools button'))button.setAttribute('aria-pressed',String(button.dataset.tool===tool));for(const panel of document.querySelectorAll('.panel'))panel.hidden=panel.id!==`${tool}-panel`;setBusy(false);paintMask();return true;}
 for(const button of document.querySelectorAll('#tools button'))button.onclick=()=>setTool(button.dataset.tool);
 for(const id of ['strength','opacity','brightness','contrast','saturation','brush'])$(id).oninput=()=>$(id+'-out').textContent=(id==='brush'?$(id).value:Math.round(Number($(id).value)*100))+'%';
 function imageFrom(url){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Could not decode this photo. Choose PNG or JPEG.'));img.src=url;});}
@@ -28,6 +28,38 @@ $('apply').onclick=async()=>{if(busy||!source)return;if(result){status('Click �
 $('stop').onclick=()=>{stop=true;$('stop').disabled=true;status('Stopping after the current photo finishes.');};
 $('compare').onclick=async()=>{if(!result||busy)return;try{showingBefore=!showingBefore;await preview(showingBefore?result.input_url:result.image_url);$('compare').textContent=showingBefore?'Show result':'Show before';}catch(e){status(e.message);}};
 $('use-result').onclick=async()=>{if(!result||busy)return;try{const response=await fetch(result.image_url);if(!response.ok)throw Error('Could not load result');await setSource(await response.blob());files=[source];$('filename').textContent='Previous result · ready for another edit';status('Result loaded. Choose your next edit.');}catch(e){status(e.message);}};
-$('chat-form').onsubmit=async event=>{event.preventDefault();if(busy)return;const text=$('command').value.trim();if(!text)return;const command=parseCommand(text);const wantsAi=/\b(?:remove|erase|change|recolor|smile|expression|refine)\b/i.test(text);if(wantsAi){if(!aiAvailable){message(`AI edit unavailable: ${aiIssue}`);return;}setTool('ai_edit');$('ai-prompt').value=text;if(!source){message('Upload a photo to run that instruction.');return;}if(result){message('Use result for next edit, then send the instruction again.');return;}message(`Submitting AI edit: ${text}`);$('apply').click();return;}if(!command){message('Supported examples: make 4k · brighten · crop square · resize 1200. With a configured GPU model, you can give a photo edit instruction.');return;}setTool(command.tool);if(tool!==command.tool)return;for(const [key,value] of Object.entries(command))if(key!=='tool'&&$(key)){$(key).value=value;$(key).dispatchEvent(new Event('input'));}if(command.tool==='color'){message('Brush over the hair or area, then Apply edit.');return;}if(!source){message('Upload a photo to run that command.');return;}if(result){message('Use result for next edit, then send the command again.');return;}message(`Running ${text}…`);$('apply').click();};
-api('/api/tools').then(data=>{enabled=new Set(data.tools.map(t=>t.id));setTool(enabled.has('enhance')?'enhance':'tone');setBusy(false);}).catch(e=>status(e.message));history().catch(e=>status(e.message));
-api('/api/health').then(data=>{aiAvailable=!!data.hidream?.ready;aiIssue=data.hidream?.error||'Model not connected';$('ai-state').textContent=aiAvailable?'Local CUDA model files found. First edit loads the model.':aiIssue;setBusy(busy);}).catch(e=>{$('ai-state').textContent=e.message;aiIssue=e.message;});
+$('chat-form').onsubmit=async event=>{
+ event.preventDefault();
+ if(busy)return;
+ const text=$('command').value.trim();
+ if(!text)return;
+ const command=parseCommand(text);
+ const wantsAi=!command||command.tool==='color';
+ if(wantsAi){
+  if(command?.needsColor){message('Tell me the new hair color, for example “change hair color to red”.');return;}
+  if(!aiAvailable){message(`AI edit unavailable: ${aiIssue}`);return;}
+  if(!setTool('ai_edit'))return;
+  $('ai-prompt').value=text;
+ }else{
+  if(!setTool(command.tool))return;
+  for(const [key,value] of Object.entries(command))if(key!=='tool'&&$(key)){$(key).value=value;$(key).dispatchEvent(new Event('input'));}
+ }
+ if(!source){message('Upload a photo, then press Apply edit to run this instruction.');return;}
+ if(result){message('Use result for next edit, then send the instruction again.');return;}
+ message(wantsAi?`Submitting AI edit: ${text}`:`Running ${text}…`);
+ $('apply').click();
+};
+async function refreshAi(){
+ $('refresh-ai').disabled=true;
+ try{
+  const data=await api('/api/ai/health');
+  aiAvailable=!!data.ready;
+  aiIssue=data.error||'Model not connected';
+  $('ai-state').textContent=aiAvailable?`${data.name||'AI editor'} connected. First edit loads the model.`:aiIssue;
+ }catch(e){aiAvailable=false;aiIssue=e.message;$('ai-state').textContent=e.message;}
+ finally{$('refresh-ai').disabled=false;setBusy(busy);}
+}
+$('refresh-ai').onclick=refreshAi;
+api('/api/tools').then(data=>{enabled=new Set(data.tools.map(t=>t.id));if(enabled.has('enhance'))setTool('enhance');else if(enabled.has('adjust'))setTool('tone');setBusy(busy);}).catch(e=>status(e.message));
+history().catch(e=>status(e.message));
+refreshAi();

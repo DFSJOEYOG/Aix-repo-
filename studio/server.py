@@ -2,6 +2,7 @@
 import json
 import secrets
 import urllib.parse
+from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -55,6 +56,15 @@ def validate(body):
     if mode in ("img2img", "ai_edit"):
         raw, width, height, extension = decode_image(body.get("init_image"))
         if mode == "ai_edit":
+            from .enhance import read_photo
+            photo = read_photo(raw).convert("RGB")
+            width, height = photo.size
+            # Apply camera orientation before inference and reject truncated
+            # files now, rather than claiming a queued edit for bad input.
+            clean = BytesIO()
+            photo.info.clear()
+            photo.save(clean, format="PNG")
+            raw, extension = clean.getvalue(), ".png"
             seed = body.get("seed", 3)
             if type(seed) is not int or not 0 <= seed < 2**32:
                 raise ValueError("Seed must be a 32-bit unsigned integer")
@@ -84,15 +94,25 @@ def validate(body):
     return values, input_image
 
 
-def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url="http://127.0.0.1:8188", checkpoint="", job_timeout=300, site_config=None, hidream=None):
+def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url="http://127.0.0.1:8188", checkpoint="", job_timeout=300, site_config=None, hidream=None, ai_workflow=None, comfy_api_key=None):
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("Studio only supports loopback binding")
     if not isinstance(job_timeout, int) or not 1 <= job_timeout <= 86400:
         raise ValueError("STUDIO_JOB_TIMEOUT must be 1–86400 seconds")
     store = JobStore(data_dir)
-    comfy = ComfyClient(comfy_url)
+    comfy = ComfyClient(comfy_url, api_key=comfy_api_key)
+    if hidream is None and ai_workflow:
+        from .workflow_editor import ComfyWorkflowEditor
+        hidream = ComfyWorkflowEditor(comfy_url, ai_workflow, timeout=job_timeout, api_key=comfy_api_key)
     hidream = hidream or HiDreamEditor()
     site = load_site(site_config)
+
+    def ai_health():
+        issue = hidream.availability() if "ai_edit" in site["tools"] else "AI editing is disabled in this site configuration"
+        return {"ready": issue is None, "error": issue,
+                "provider": getattr(hidream, "provider", "hidream-direct"),
+                "name": getattr(hidream, "name", "HiDream E1.1"),
+                "model_loaded": getattr(hidream, "module", None) is not None if isinstance(hidream, HiDreamEditor) else None}
 
     class Handler(BaseHTTPRequestHandler):
         def trusted_host(self):
@@ -124,6 +144,8 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(200, (STATIC / "manifest.webmanifest").read_bytes(), "application/manifest+json")
             if path == "/icon.svg":
                 return self.send(200, (STATIC / "icon.svg").read_bytes(), "image/svg+xml")
+            if path == "/api/ai/health":
+                return self.send(200, ai_health())
             if path == "/api/health":
                 try:
                     stats = comfy.status()
@@ -134,9 +156,10 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                         found = False
                 except Exception as exc:
                     reachable, error, found = False, str(exc), False
+                editor = ai_health()
                 return self.send(200, {"api": "ready", "storage": "ready", "comfyui": {"reachable": reachable, "error": error},
                                        "checkpoint": {"configured": bool(checkpoint), "filename": checkpoint or None, "found": found},
-                                       "hidream": {"ready": hidream.availability() is None, "error": hidream.availability()}})
+                                       "hidream": editor, "ai_editor": editor})
             if path == "/api/jobs":
                 return self.send(200, store.list())
             if path == "/api/tools":
@@ -178,8 +201,11 @@ def create_server(host="127.0.0.1", port=8765, data_dir=Path("data"), comfy_url=
                 return self.send(400, {"error": str(exc)})
             if params["mode"] not in site["tools"]:
                 return self.send(403, {"error": "Requested tool is not enabled"})
-            if params["mode"] == "ai_edit" and hidream.availability():
-                return self.send(503, {"error": hidream.availability()})
+            if params["mode"] == "ai_edit":
+                issue = hidream.availability()
+                if issue:
+                    return self.send(503, {"error": issue})
+                params["engine"] = getattr(hidream, "name", "HiDream-E1.1")
             if params["mode"] not in ("enhance", "adjust", "ai_edit") and not checkpoint:
                 return self.send(503, {"error": "Set CHECKPOINT_FILENAME before generation"})
             return self.send(202, start_job(store, comfy, checkpoint, params, job_timeout, input_image, hidream))
