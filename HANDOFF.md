@@ -6,12 +6,12 @@
 
 ## Local proof
 
-Run `python -m unittest discover -s tests -v`. The integration test starts a fake ComfyUI and the real studio HTTP server, submits through HTTP, waits for completion, and checks the image bytes. This does **not** prove a model actually generated an image.
+Run `python -m unittest discover -s tests -v`. The integration tests start a fake ComfyUI and the real studio HTTP server, submit text-to-image and image-to-image requests through HTTP, wait for completion, and check output and uploaded source bytes. These tests do **not** prove a model actually generated or edited an image.
 
 ## Real machine acceptance
 
-Set the exact `CHECKPOINT_FILENAME` installed in ComfyUI. Check `/api/health` reports `comfyui.reachable: true` and `checkpoint.configured: true`. Generate an image, verify the gallery returns actual PNG bytes, then restart the studio and verify the history remains. Capture ComfyUI's error if the checkpoint or sampler differs. No real GPU is available in this container.
+Set the exact `CHECKPOINT_FILENAME` installed in ComfyUI. Check `/api/health` reports `comfyui.reachable: true` and `checkpoint.found: true`. Generate an image, then upload a real PNG/JPEG using the Edit photo control with a 0.35 denoise setting. Verify the new result differs from the source appropriately, that both images remain after a restart, and that the UI works on a phone browser. Capture ComfyUI's error if the checkpoint or node format differs. No real GPU is available in this container.
 
 ## Integration notes
 
-Keep this branch separate from Claude's branch. If Claude replaces this backend with FastAPI/Next.js, preserve the API contract (`POST /api/jobs`, `GET /api/jobs/{id}`, `GET /api/jobs`, `GET /api/health`, `GET /api/images/{id}`) and carry the integration test forward. Frontend features have to trace to a completed job and real output. Review limitations before remote deployment: authentication, rate limits, content type hardening, concurrency, quota and storage cleanup.
+If replacing the backend with FastAPI/Next.js, preserve the API contract (`POST /api/jobs`, `GET /api/jobs/{id}`, `GET /api/jobs/{id}/input`, `GET /api/jobs`, `GET /api/health`, `GET /api/tools`, `GET /api/images/{id}`) and carry the integration tests forward. Frontend features have to trace to a completed job and real output. Review limitations before remote deployment: authentication, rate limits, concurrency, quota and storage cleanup.

@@ -1,60 +1,18 @@
 <!doctype html>
-<html lang="en">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#10131c"><meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
-<title>AI Creator Studio</title>
-<style>
-  :root { color-scheme:dark; font:16px system-ui; background:#10131c; color:#f3f5fa }
-  body { max-width:1150px; margin:auto; padding:2rem }
-  h1 { margin-bottom:.3rem } p { color:#b9c3d7 }
-  main { display:grid; grid-template-columns:minmax(290px,370px) 1fr; gap:1.4rem }
-  section { background:#1b2030; border:1px solid #343e58; border-radius:16px; padding:1.3rem }
-  label { display:block; margin:1rem 0 .4rem; font-weight:600 }
-  textarea,input { box-sizing:border-box; width:100%; border:1px solid #4a5879; border-radius:8px; background:#101520; color:white; padding:.8rem; font:inherit }
-  textarea { min-height:110px; resize:vertical }
-  .row { display:flex; gap:1rem }.row>div { flex:1 }
-  button { margin-top:1rem; background:#9f7cff; border:0; color:#14111d; font-weight:700; padding:.9rem 1.3rem; border-radius:8px; cursor:pointer }
-  button:disabled { opacity:.5; cursor:wait }
-  #preview { min-height:400px; display:grid; place-items:center; background:#101520; border-radius:10px; overflow:hidden }
-  #preview img { display:block; max-width:100%; max-height:70vh }
-  #status { min-height:2.5rem } #history { display:flex; flex-wrap:wrap; gap:.8rem; margin-top:1rem }
-  #history button { max-width:220px; text-align:left; overflow:hidden; text-overflow:ellipsis; background:#2f394f; color:#fff; margin:0 }
-  @media(max-width:750px) { main { grid-template-columns:1fr } body { padding:1rem } }
-</style>
-<h1>AI Creator Studio</h1><p>Local generation through your ComfyUI installation.</p>
-<main><section><form id="form">
-  <label for="prompt">Prompt</label><textarea id="prompt" maxlength="2000" required placeholder="Describe an image..."></textarea>
-  <label for="negative">Negative prompt</label><textarea id="negative" maxlength="2000" placeholder="Optional"></textarea>
-  <div class="row"><div><label for="width">Width</label><input id="width" type="number" min="256" max="1536" step="64" value="512"></div>
-  <div><label for="height">Height</label><input id="height" type="number" min="256" max="1536" step="64" value="512"></div></div>
-  <button id="generate">Generate image</button>
-</form><p id="health"></p></section>
-<section><div id="preview"><p>Your generated image will appear here.</p></div><p id="status" role="status"></p></section></main>
-<h2>History</h2><div id="history"></div>
-<script>
-const $ = id => document.getElementById(id);
-async function request(path, options) { const r=await fetch(path,options); const data=await r.json(); if(!r.ok) throw Error(data.error||`HTTP ${r.status}`); return data; }
-function show(job) {
-  $('status').textContent=`${job.state.toUpperCase()} · ${job.params.prompt}${job.error ? ' · '+job.error : ''}`;
-  $('preview').replaceChildren();
-  if(job.image_url) { const img=document.createElement('img'); img.src=job.image_url; img.alt=job.params.prompt; $('preview').append(img); }
-  else { const p=document.createElement('p'); p.textContent=job.state==='failed'?'Generation failed. See status above.':'Waiting for ComfyUI...'; $('preview').append(p); }
-}
-async function history() {
-  const jobs=await request('/api/jobs'); $('history').replaceChildren();
-  for(const job of jobs) { const b=document.createElement('button'); b.textContent=`${job.state}: ${job.params.prompt}`; b.onclick=()=>show(job); $('history').append(b); }
-}
-async function watch(id) {
-  for(;;) { const job=await request('/api/jobs/'+id); show(job); if(['completed','failed'].includes(job.state)) break; await new Promise(r=>setTimeout(r,1100)); }
-  $('generate').disabled=false; await history();
-}
-$('form').onsubmit=async event=>{
-  event.preventDefault(); $('generate').disabled=true;
-  try { const job=await request('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,negative_prompt:$('negative').value,width:Number($('width').value),height:Number($('height').value)})}); await watch(job.id); }
-  catch(e) { $('status').textContent=e.message; $('generate').disabled=false; }
-};
-request('/api/health').then(h=>{$('health').textContent=`ComfyUI: ${h.comfyui.reachable?'connected':'offline'} · Checkpoint: ${h.checkpoint.configured?h.checkpoint.filename:'not configured'}`}).catch(e=>$('health').textContent=e.message);
-request('/api/tools').then(s=>{document.title=s.title; document.querySelector('h1').textContent=s.title;}).catch(e=>$('status').textContent=e.message);
-history().catch(e=>$('status').textContent=e.message);
-</script></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#13151c"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/editor.css"><title>Photo Studio</title></head>
+<body><header><a class="brand" href="/">AIX <span>PHOTO STUDIO</span></a><span class="badge">LOCAL PHOTO TOOLS</span></header>
+<section class="chat"><div class="eyebrow">YOUR NEXT EDIT</div><h1>A little polish. A whole new look.</h1><p>Upload a photo, choose an edit, and make it yours.</p>
+<form id="chat-form"><label class="sr" for="command">Edit command</label><input id="command" maxlength="200" placeholder="Try “make 4k” or “change hair color to red”…"><button type="submit">Run command ↗</button></form>
+<p class="muted">Commands run local tools. Photo instructions use HiDream E1.1 only when its GPU model is connected.</p><div id="messages" role="log" aria-live="polite"></div>
+<div class="upload-row"><label class="upload" for="photos">＋ Upload photos</label><input id="photos" type="file" accept="image/png,image/jpeg" multiple><span id="filename">PNG or JPEG · up to 10 MB each · 20 photos for bulk enhancement</span></div></section>
+<main><aside><div class="eyebrow">TOOLKIT</div><nav id="tools" aria-label="Photo tools"><button data-tool="enhance" aria-pressed="true">✧ Enhance <small>HD / 4K export</small></button><button data-tool="ai_edit" aria-pressed="false">✧ AI photo edit <small>HiDream E1.1 · GPU required</small></button><button data-tool="color" aria-pressed="false">◉ Color brush <small>Hair & selected areas</small></button><button data-tool="tone" aria-pressed="false">☀ Light & color <small>Brightness, contrast, saturation</small></button><button data-tool="crop" aria-pressed="false">▣ Crop <small>Social-ready proportions</small></button><button data-tool="resize" aria-pressed="false">↔ Resize <small>Enlarge or reduce the image</small></button></nav>
+<div id="ai_edit-panel" class="panel" hidden><label for="ai-prompt">Photo edit instruction</label><textarea id="ai-prompt" maxlength="2000" placeholder="Change the hair color to red"></textarea><p id="ai-state" role="status">Checking local GPU model…</p><p>The model generates a new image. Inspect the result before using it.</p></div>
+<div id="enhance-panel" class="panel"><label for="target">Longest edge</label><select id="target"><option value="1920">HD · 1920 px</option><option value="3840">4K · 3840 px</option></select><label for="strength">Sharpness <output id="strength-out">50%</output></label><input id="strength" type="range" min="0" max="1" step=".05" value=".5"><p>Resize and sharpen. Does not reconstruct missing detail.</p><label class="check"><input type="checkbox" id="bulk"> Enhance all uploaded photos</label></div>
+<div id="color-panel" class="panel" hidden><label for="color">New color</label><input id="color" type="color" value="#ab3b48"><label for="opacity">Color intensity <output id="opacity-out">60%</output></label><input id="opacity" type="range" min="0" max="1" step=".05" value=".6"><label for="brush">Brush size <output id="brush-out">5%</output></label><input id="brush" type="range" min="1" max="20" value="5"><p>Paint over the hair or area to tint. Purple marks show your selection. Shading is retained; hair is not automatically detected.</p><button id="undo-stroke" class="secondary">Undo stroke</button><button id="clear-mask" class="secondary">Clear selection</button></div>
+<div id="tone-panel" class="panel" hidden><label for="brightness">Brightness <output id="brightness-out">100%</output></label><input id="brightness" type="range" min="0" max="2" step=".05" value="1"><label for="contrast">Contrast <output id="contrast-out">100%</output></label><input id="contrast" type="range" min="0" max="2" step=".05" value="1"><label for="saturation">Saturation <output id="saturation-out">100%</output></label><input id="saturation" type="range" min="0" max="2" step=".05" value="1"><p>Settings are applied when you click Apply edit.</p></div>
+<div id="crop-panel" class="panel" hidden><label for="ratio">Centered crop</label><select id="ratio"><option value="1:1">Square · 1:1</option><option value="4:3">Landscape · 4:3</option><option value="3:4">Portrait · 3:4</option><option value="16:9">Widescreen · 16:9</option><option value="9:16">Story · 9:16</option></select><p>Crops equally from opposite edges. Save the original if you need to reframe later.</p></div>
+<div id="resize-panel" class="panel" hidden><label for="edge">Longest edge (pixels)</label><input id="edge" type="number" min="64" max="3840" value="1920"><p>Keeps proportions. Set a larger or smaller size; maximum 3840 pixels.</p></div>
+<button id="apply" class="primary" disabled>Apply edit</button><button id="stop" class="secondary" hidden>Stop after current photo</button></aside>
+<section class="workspace"><div class="canvas-top"><span id="dimensions">Your workspace</span><button id="compare" class="secondary" disabled>Show before</button></div><div id="stage"><div id="empty"><div class="empty-icon">↥</div><h2>Your photo goes here</h2><p>Upload above to get started.</p></div><div id="surface" hidden><canvas id="photo" aria-label="Photo preview"></canvas><canvas id="mask" aria-label="Paint a color selection"></canvas></div></div><div class="action-row"><button id="use-result" class="secondary" disabled>Use result for next edit</button><a id="download" class="button" hidden>Download PNG ↓</a></div><p id="status" role="status">Ready when you are.</p><p id="batch-status" role="status"></p></section></main>
+<section class="history-section"><div class="eyebrow">SAVED ON THIS COMPUTER</div><h2>Recent edits</h2><div id="history"></div></section><footer>Photos stay on the computer running this app. Keep the tab open during a bulk run. <a href="/generation">Generation preview</a></footer>
+<script src="/commands.js"></script><script src="/editor.js"></script></body></html>

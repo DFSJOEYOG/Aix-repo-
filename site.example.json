@@ -1,4 +1,4 @@
 {
   "title": "AI Creator Studio",
-  "tools": ["txt2img"]
+  "tools": ["txt2img", "img2img"]
 }

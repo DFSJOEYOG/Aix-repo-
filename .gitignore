@@ -10,3 +10,7 @@ loras/
 *.pt
 *.pth
 node_modules/
+inputs/
+outputs/
+cache/
+.huggingface/

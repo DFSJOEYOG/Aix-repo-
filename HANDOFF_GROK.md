@@ -23,7 +23,7 @@ Build feature work on separate branches off `claude/real-comfy-img2img` or the l
 
 ## NOT verified / known failures
 
-1. **No real GPU run yet.** The Ryzen 5/Vega 8/6 GB specification in the original Claude handoff conflicts with Joe's earlier description of his Legion Slim 5 with an RTX GPU. Neither machine has been inspected in this session. Run a hardware audit on the actual target computer before deciding on local versus remote GPU. A rented GPU is an option, not a requirement established by these tests.
+1. **No real GPU run yet.** The development machine and the prospective GPU machine are separate devices. Do not use hardware observations from one to judge the other. Keep the browser/API on a modest machine and inspect the actual worker GPU and memory before choosing local inference. A rented GPU is optional.
 2. **No real model output yet** (see caveat above).
 3. **Hard 300 s job timeout** in `studio/jobs.py`. Slow hardware or a busy ComfyUI queue will fail valid jobs.
 4. **Restart marks in-flight jobs failed**, even though ComfyUI may still finish them (`prompt_id` is stored and could be resumed).
@@ -49,7 +49,7 @@ New features **add** fields. They never rename or remove existing ones.
 - `/api/health` adds `checkpoint.found` from `GET {COMFY}/object_info/CheckpointLoaderSimple` → `input.required.ckpt_name[0]`.
 - Acceptance: a new test sends a `text/plain` POST and expects 415, a POST with `Host: evil.com` and expects 403, and a fake ComfyUI whose object_info lacks the checkpoint and expects `found:false`. All old tests still pass.
 
-**T2: Image-to-image**
+**T2: Image-to-image** — implemented on the Codex image-to-image branch; 8/8 fake-service tests pass. Real ComfyUI and real model verification remain, so do not claim it is done on a GPU.
 - `POST /api/jobs` accepts `mode:"img2img"`, `init_image` (base64 PNG/JPEG, ≤10 MB decoded), `denoise` (0.05–1.0, default 0.6).
 - Server uploads the image with `POST {COMFY}/upload/image` (multipart, field `image`, `type=input`, `overwrite=true`, filename `<job_id>.png`). The graph replaces `EmptyLatentImage` with `LoadImage` → `VAEEncode(pixels, vae=["1",2])` → KSampler `latent_image`, and KSampler `denoise` = the request's denoise. Width/height come from the input image.
 - Store the init image under `data/inputs/<job_id>.png`. Add `GET /api/jobs/{id}/input`.
@@ -61,7 +61,7 @@ New features **add** fields. They never rename or remove existing ones.
 
 **T4: UI** (after T2/T3). Add an image upload, a denoise slider, mask painting on a canvas (export a white-on-black PNG), and expose steps/cfg/seed. Everything must go through the API contract.
 
-**T5: Cloud GPU runbook** (docs only). Exact steps to start a GPU pod with ComfyUI, drop an SD1.5 checkpoint into `models/checkpoints`, open the SSH tunnel `ssh -L 8188:127.0.0.1:8188 <pod>`, and run the studio locally on Windows. Must include a shutdown step so billing stops.
+**T5: Worker setup runbook** (docs only). Inspect the actual GPU worker's memory and run ComfyUI there if suitable. If no adequate worker is available, document a rented GPU pod, SSH tunnel, and shutdown step so billing stops. The browser/API can run separately.
 
 ## How to reproduce Claude's real-ComfyUI test
 

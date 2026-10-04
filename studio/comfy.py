@@ -1,5 +1,6 @@
 """Small ComfyUI API adapter. Workflow IDs never leave this module."""
 import json
+import uuid
 import urllib.parse
 import urllib.request
 
@@ -34,8 +35,27 @@ class ComfyClient:
         info = json.loads(self.request("/object_info/CheckpointLoaderSimple"))
         return info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
 
-    def submit(self, params, checkpoint, client_id):
-        graph = workflow(params, checkpoint)
+    def upload_image(self, image, filename):
+        boundary = "Studio" + uuid.uuid4().hex
+        parts = []
+        for key, value in (("type", "input"), ("overwrite", "false")):
+            parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n".encode())
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\nContent-Type: image/{'jpeg' if filename.endswith('.jpg') else 'png'}\r\n\r\n".encode())
+        parts.extend((image, f"\r\n--{boundary}--\r\n".encode()))
+        request = urllib.request.Request(self.base_url + "/upload/image", data=b"".join(parts),
+                                         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                uploaded = json.load(response)
+        except Exception as exc:
+            raise ComfyError(f"ComfyUI image upload failed: {exc}") from exc
+        name = uploaded.get("name")
+        if not isinstance(name, str) or not name or "/" in name or "\\" in name:
+            raise ComfyError("ComfyUI upload did not return a safe image name")
+        return name
+
+    def submit(self, params, checkpoint, client_id, input_filename=None):
+        graph = workflow(params, checkpoint, input_filename)
         response = json.loads(self.request("/prompt", {"prompt": graph, "client_id": client_id}))
         if response.get("node_errors"):
             raise ComfyError(f"Workflow rejected: {response['node_errors']}")
@@ -55,9 +75,9 @@ class ComfyClient:
         return self.request("/view?" + query)
 
 
-def workflow(params, checkpoint):
+def workflow(params, checkpoint, input_filename=None):
     """ComfyUI core-node API graph (no custom nodes)."""
-    return {
+    graph = {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}},
         "2": {"class_type": "CLIPTextEncode", "inputs": {"text": params["prompt"], "clip": ["1", 1]}},
         "3": {"class_type": "CLIPTextEncode", "inputs": {"text": params["negative_prompt"], "clip": ["1", 1]}},
@@ -68,3 +88,11 @@ def workflow(params, checkpoint):
         "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
         "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "Studio", "images": ["6", 0]}},
     }
+    if params.get("mode") == "img2img":
+        if not input_filename:
+            raise ComfyError("Image-to-image job has no uploaded starting image")
+        graph["4"] = {"class_type": "LoadImage", "inputs": {"image": input_filename}}
+        graph["8"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["4", 0], "vae": ["1", 2]}}
+        graph["5"]["inputs"]["latent_image"] = ["8", 0]
+        graph["5"]["inputs"]["denoise"] = params["denoise"]
+    return graph
