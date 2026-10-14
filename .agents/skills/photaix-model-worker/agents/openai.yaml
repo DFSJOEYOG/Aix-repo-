@@ -1,0 +1,4 @@
+interface:
+  display_name: "Connect Free Model Worker"
+  short_description: "Connect free models and prove real inference"
+  default_prompt: "Use $photaix-model-worker to finish the free worker setup and run a real edit."

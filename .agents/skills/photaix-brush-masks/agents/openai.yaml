@@ -1,0 +1,4 @@
+interface:
+  display_name: "Repair Brushes and Masks"
+  short_description: "Repair brush drawing and preserve unmasked pixels"
+  default_prompt: "Use $photaix-brush-masks to repair removal and hair-color selection."

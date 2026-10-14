@@ -1,0 +1,4 @@
+interface:
+  display_name: "Enhance and Export"
+  short_description: "Verify enhancement, scaling and actual file exports"
+  default_prompt: "Use $photaix-enhance-export to validate image quality and downloadable output."

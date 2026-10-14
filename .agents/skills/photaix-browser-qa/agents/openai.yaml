@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test PhotoAIX in Browser"
+  short_description: "Test actual clicks, touch brushes and downloads"
+  default_prompt: "Use $photaix-browser-qa to verify PhotoAIX through real browser interactions."

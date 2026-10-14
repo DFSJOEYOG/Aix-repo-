@@ -1,0 +1,4 @@
+interface:
+  display_name: "Debug PhotoAIX"
+  short_description: "Trace broken editor controls to verified fixes"
+  default_prompt: "Use $photaix-debug-editor to reproduce and repair the reported PhotoAIX failures."

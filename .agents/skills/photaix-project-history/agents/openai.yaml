@@ -1,0 +1,4 @@
+interface:
+  display_name: "Save PhotoAIX Projects"
+  short_description: "Preserve images, masks, jobs and edit history"
+  default_prompt: "Use $photaix-project-history to make project recovery and edit history reliable."
