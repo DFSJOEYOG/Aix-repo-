@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "status": "registered_not_installed",
+  "models": [
+    {
+      "id": "Comfy-Org/Wan-2.2",
+      "url": "https://huggingface.co/Comfy-Org/Wan-2.2",
+      "role": "ComfyUI model collection",
+      "license": "Apache-2.0",
+      "backend": "comfyui",
+      "revision": null
+    },
+    {
+      "id": "Wan-AI/Wan2.2-TI2V-5B",
+      "url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+      "role": "initial video generation candidate",
+      "tasks": [
+        "text-to-video",
+        "image-to-video"
+      ],
+      "license": "Apache-2.0",
+      "resolution": [
+        1280,
+        704
+      ],
+      "fps": 24,
+      "reference_vram_gb": 24,
+      "revision": null
+    }
+  ],
+  "integration": {
+    "status": "pending",
+    "instructions": [
+      "Resolve exact compatible checkpoint files and pin revisions before installation.",
+      "Use ComfyUI workflow adapter and asynchronous jobs with progress and cancellation.",
+      "Keep model weights outside Git; verify license, checksums and available GPU memory.",
+      "For selected-region animation use masked crop input and composite output onto locked original background; test temporal consistency.",
+      "Video extension requires a separately validated continuation workflow; 4K requires separate upscaling.",
+      "Do not claim model moderation characteristics without verification.",
+      "No paid compute without approval."
+    ]
+  }
+}
