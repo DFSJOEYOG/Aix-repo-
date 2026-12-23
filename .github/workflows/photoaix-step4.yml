@@ -36,6 +36,36 @@ jobs:
             assert.equal(await page.locator('#color').inputValue(),'#123456');
             const samples=await page.evaluate(()=>{function sample(v){ctx.fillStyle='#000';ctx.fillRect(0,0,100,100);choose('Color brush');$('color').value='#ffffff';$('radius').value=40;$('power').value=100;$('softness').value=v;brush({x:50,y:50},{x:50,y:50});return ctx.getImageData(70,50,1,1).data[0]}return [sample(0),sample(100)]});
             assert.ok(samples[0]>samples[1],JSON.stringify(samples));
+            const tab=name=>page.getByRole('button',{name,exact:true}).click();
+            await tab('AI Edit');
+            await page.locator('#protectFace').click();
+            const fixture=await page.evaluate(()=>{
+              ctx.fillStyle='#123456';ctx.fillRect(0,0,100,100);
+              $('radius').value=16;brush({x:50,y:50},{x:50,y:50});drawMask();
+              const out=document.createElement('canvas');out.width=out.height=100;
+              const x=out.getContext('2d');x.fillStyle='red';x.fillRect(0,0,100,100);
+              return out.toDataURL('image/jpeg').split(',')[1]
+            });
+            let sent=false;
+            await page.route('**/api/edit',async route=>{
+              sent=route.request().postDataBuffer().includes(Buffer.from('z'.repeat(1000)));
+              await route.fulfill({json:{image:fixture}})
+            });
+            await page.locator('#editPrompt').fill('z'.repeat(1000));
+            await page.locator('#editRun').click();
+            await page.waitForFunction(()=>$('status').textContent.includes('protected pixels preserved'),null,{timeout:5000});
+            assert.ok(sent);
+            const result=await page.evaluate(()=>{
+              const pixels=ctx.getImageData(0,0,100,100).data;
+              return [protectedPixels.size,Array.from(protectedPixels).every(n=>pixels[4*n]===18&&pixels[4*n+1]===52&&pixels[4*n+2]===86&&pixels[4*n+3]===255),pixels[0]]
+            });
+            assert.ok(result[0]>300&&result[1]&&result[2]>245,JSON.stringify(result));
+            await tab('Creative');
+            await page.evaluate(()=>{window.showSaveFilePicker=async()=>({name:'test.png',createWritable:async()=>({write:async b=>window.savedBlob=b,close:async()=>window.didClose=true})})});
+            await page.locator('#savePhoto').click();
+            await page.waitForFunction(()=>window.didClose===true,null,{timeout:5000});
+            assert.deepEqual(await page.evaluate(async()=>Array.from(new Uint8Array(await window.savedBlob.slice(0,8).arrayBuffer()))),[137,80,78,71,13,10,26,10]);
+            console.log('PASS mock AI output, protected pixels, 1000 character prompt, simulated file picker PNG',engine.name(),result);
             assert.deepEqual(errors,[]);
             await page.screenshot({path:'step4-'+engine.name()+'.png',fullPage:true});
             console.log('PASS crop ratio, crop apply, handle presence, eyedropper, brush falloff',engine.name(),samples);
