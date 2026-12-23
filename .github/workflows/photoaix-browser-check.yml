@@ -106,6 +106,32 @@ jobs:
               console.log('Purple live pixel comparison',results);
               assert.equal(results.leaks,0);assert.ok(results.changes>0);
             }
+            if(width===998){
+              const tap=label=>studio.getByRole('button',{name:label,exact:true}).click();
+              const done=()=>studio.waitForFunction(()=>!busy,null,{timeout:130000});
+              const info=()=>studio.locator('#status').innerText();
+              await tap('Creative Studio');
+              await studio.locator('#ideaText').fill('warm sunlight on a red cube');
+              for(const label of ['Build prompt','Ideas from photo']){
+                const reply=studio.waitForResponse(r=>r.url().endsWith('/api/creative'),{timeout:70000});
+                await tap(label);const res=await reply;await done();
+                console.log('Studio QA',label,res.status(),await info(),(await studio.locator('#ideaText').inputValue()).slice(0,110));
+                if(res.ok())assert.ok((await studio.locator('#ideaText').inputValue()).length>10);
+              }
+              await tap('Section');await studio.locator('#c').click();await studio.locator('#prompt').fill('Make the red area blue');
+              await studio.locator('#run').click();await done();
+              console.log('Studio QA section',await info());
+              assert.match(await info(),/Section edited/);
+              assert.equal(await studio.evaluate(()=>x.getImageData(10,10,1,1).data[0]),136);
+              await tap('AI Expand');await tap('Expand photo');await done();
+              console.log('Studio QA expand',await info());assert.equal(await studio.evaluate(()=>c.width),332);
+              await studio.locator('#undo').click();
+              await studio.evaluate(()=>{x.fillStyle='white';x.fillRect(0,0,256,256);x.fillStyle='red';x.beginPath();x.arc(128,128,72,0,Math.PI*2);x.fill()});
+              studio.on('requestfailed',req=>console.log('Studio QA dependency',req.url().split('?')[0].slice(0,110),req.failure()?.errorText));
+              await studio.locator('#cut').click();await tap('Auto cut subject');await done();
+              console.log('Studio QA auto',await info());assert.equal(await studio.evaluate(()=>paperLayers.length),1);
+              await studio.screenshot({path:'photoaix-cut.png',fullPage:true});
+            }
             await studio.screenshot({path:'photoaix-purple-'+width+'.png',fullPage:true});
             assert.deepEqual(faults,[]);console.log('PASS purple live',width);await studio.close();
           }
