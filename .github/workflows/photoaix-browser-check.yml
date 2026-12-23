@@ -1,0 +1,62 @@
+name: PhotoAIX browser checks
+on:
+  push:
+    branches: [photoaix-cloudflare-test]
+    paths: ['.github/workflows/photoaix-browser-check.yml','photoaix-worker/**']
+  workflow_dispatch:
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Test editor and AI
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          const source=fs.readFileSync('photoaix-worker/src/index.js','utf8');
+          const html=source.split('const HTML=`')[1].split('`;')[0];
+          new vm.Script(html.split('<script>')[1].split('</script>')[0]);
+          const browser=await chromium.launch({headless:true});
+          for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+            const page=await browser.newPage({viewport,hasTouch:viewport.width<500});
+            const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.setContent(html);
+            await page.evaluate(()=>{const c=document.querySelector('canvas'),x=c.getContext('2d');x.fillStyle='red';x.fillRect(0,0,c.width,c.height);x.fillStyle='blue';x.fillRect(100,100,100,100)});
+            await page.locator('#rotate').click();
+            assert.equal(await page.locator('#c').evaluate(c=>c.width),500);
+            await page.locator('#undo').click();
+            assert.equal(await page.locator('#c').evaluate(c=>c.width),800);
+            await page.locator('#cutout').click();
+            assert.equal(await page.locator('#c').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
+            assert.equal(await page.locator('#c').evaluate(c=>c.getContext('2d').getImageData(150,150,1,1).data[3]),255);
+            await page.locator('#undo').click();
+            await page.locator('#prompt').fill('A red cube');
+            await page.locator('#promptBuild').click();
+            assert.match(await page.locator('#prompt').inputValue(),/composition/);
+            assert.deepEqual(errors,[]);
+            await page.screenshot({path:'photoaix-'+viewport.width+'.png',fullPage:true});
+            console.log('PASS rotate, undo, connected cutout, prompt builder and JS errors',viewport);
+            await page.close();
+          }
+          const page=await browser.newPage();
+          await page.goto('https://photoaix-studio-new.dfsjoey.workers.dev');
+          const result=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='red';x.fillRect(0,0,256,256);const f=new FormData();f.append('input_image_0',await new Promise(ok=>c.toBlob(ok)),'test.png');f.append('prompt','Change the red square to blue');const r=await fetch('/api/edit',{method:'POST',body:f});const j=await r.json();return {status:r.status,length:j.image?.length||0,error:j.error}});
+          console.log('Live AI edit',result);
+          await browser.close();
+          assert.equal(result.status,200);
+          assert.ok(result.length>1000);
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-screenshots
+          path: photoaix-*.png
