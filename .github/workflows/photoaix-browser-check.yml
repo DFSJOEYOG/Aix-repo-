@@ -29,18 +29,19 @@ jobs:
           for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
             const page=await browser.newPage({viewport,hasTouch:viewport.width<500});
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
-            await page.setContent(html);
+            await page.route('http://editor.test/',r=>r.fulfill({contentType:'text/html',body:html}));
+            await page.goto('http://editor.test/');
             await page.evaluate(()=>{const c=document.querySelector('canvas'),x=c.getContext('2d');x.fillStyle='red';x.fillRect(0,0,c.width,c.height);x.fillStyle='blue';x.fillRect(100,100,100,100)});
             await page.locator('#rotate').click();
             assert.equal(await page.locator('#c').evaluate(c=>c.width),500);
             await page.locator('#undo').click();
             assert.equal(await page.locator('#c').evaluate(c=>c.width),800);
-            await page.locator('#cutout').click();
+            await page.getByRole('button',{name:'Creative',exact:true}).click();await page.locator('#cutout').click();await page.getByRole('button',{name:'Retouch',exact:true}).click();
             assert.equal(await page.locator('#c').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
             assert.equal(await page.locator('#c').evaluate(c=>c.getContext('2d').getImageData(150,150,1,1).data[3]),255);
             await page.locator('#undo').click();
-            await page.locator('#prompt').fill('A red cube');
-            await page.locator('#promptBuild').click();
+            await page.getByRole('button',{name:'Generate',exact:true}).click();await page.locator('#prompt').fill('A red cube');
+            await page.getByRole('button',{name:'Creative',exact:true}).click();await page.locator('#promptBuild').click();
             assert.match(await page.locator('#prompt').inputValue(),/composition/);
             assert.deepEqual(errors,[]);
             await page.screenshot({path:'photoaix-'+viewport.width+'.png',fullPage:true});
