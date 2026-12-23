@@ -1,0 +1,22 @@
+name: PhotoAIX Cloudflare smoke test
+on:
+  push:
+    branches: [photoaix-cloudflare-test]
+  workflow_dispatch:
+jobs:
+  connectivity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify network connectivity
+        run: curl --silent --show-error --max-time 30 --output /dev/null --write-out 'Cloudflare HTTP %{http_code}\n' https://api.cloudflare.com/client/v4/
+      - name: Verify credentials and inference
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::Cloudflare repository secrets missing"
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 120 -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" -d '{"prompt":"A small red cube on a white background"}' "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/ai/run/@cf/black-forest-labs/flux-1-schnell" -o result.json
+          python -c 'import json,base64; r=json.load(open("result.json")); assert r["success"]; b=base64.b64decode(r["result"]["image"],validate=True); assert len(b)>1000; print("Inference returned",len(b),"bytes")'
