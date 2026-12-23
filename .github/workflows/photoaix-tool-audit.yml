@@ -32,7 +32,7 @@ jobs:
           await test('crop',async()=>{await page.evaluate(()=>rect={a:{x:10,y:10},b:{x:60,y:50}});await click('cropApply');assert.equal(await page.evaluate(()=>c.width),50)});
           await test('expand canvas',async()=>{await click('expand');assert.equal(await page.evaluate(()=>c.width),125)});
           await test('resize',async()=>{await click('upscale');assert.equal(await page.evaluate(()=>c.width),200)});
-          await test('background removal',async()=>{await click('cutout');assert.equal((await pixel(0,0))[3],0);assert.equal((await pixel(50,40))[3],255)});
+          await test('background removal',async()=>{await page.getByRole('button',{name:'Creative',exact:true}).click();await click('cutout');await page.getByRole('button',{name:'Retouch',exact:true}).click();assert.equal((await pixel(0,0))[3],0);assert.equal((await pixel(50,40))[3],255)});
           await test('color fill',async()=>{await page.evaluate(()=>{choose('Color fill');$('color').value='#00ff00';flood({x:0,y:0})});assert.equal((await pixel(0,0))[1],255);assert.equal((await pixel(50,40))[2],255)});
           await test('erase',async()=>{await page.evaluate(()=>{choose('Erase');$('power').value=100;brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[3],0)});
           await test('color brush',async()=>{await page.evaluate(()=>{choose('Color brush');$('color').value='#00ff00';$('power').value=100;brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[1],255)});
@@ -42,8 +42,8 @@ jobs:
           await test('restore',async()=>{await page.evaluate(()=>{original=ctx.getImageData(0,0,c.width,c.height);choose('Erase');brush({x:50,y:40},{x:50,y:40});choose('Restore');brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[3],255)});
           await test('sharpen',async()=>{await page.evaluate(()=>{ctx.fillStyle='#888';ctx.fillRect(29,20,1,40)});const before=await page.evaluate(()=>c.toDataURL());await click('detail');assert.notEqual(await page.evaluate(()=>c.toDataURL()),before)});
           await test('sticker library save and delete',async()=>{await page.evaluate(()=>localStorage.removeItem(libraryKey));await page.locator('#stName').fill('Audit sticker');await click('stickerSave');assert.equal(await page.evaluate(()=>library().length),1);await click('stDelete');assert.equal(await page.evaluate(()=>library().length),0)});
-          await test('prompt builder',async()=>{await page.locator('#prompt').fill('red cube');await click('promptBuild');assert.match(await page.locator('#prompt').inputValue(),/composition/)});
-          await test('ideas',async()=>{await click('ideas');assert.match(await page.locator('#prompt').inputValue(),/composition/)});
+          await test('prompt builder',async()=>{await page.getByRole('button',{name:'Generate',exact:true}).click();await page.locator('#prompt').fill('red cube');await page.getByRole('button',{name:'Creative',exact:true}).click();await click('promptBuild');assert.match(await page.locator('#prompt').inputValue(),/composition/)});
+          await test('ideas',async()=>{await page.getByRole('button',{name:'Creative',exact:true}).click();await click('ideas');assert.match(await page.locator('#prompt').inputValue(),/composition/)});
           await page.screenshot({path:'audit-'+width+'.png',fullPage:true});await page.close();
           }
           await browser.close();if(failures)process.exitCode=1;
