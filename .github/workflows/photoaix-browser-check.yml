@@ -118,10 +118,10 @@ jobs:
                 console.log('Studio QA',label,res.status(),await info(),(await studio.locator('#ideaText').inputValue()).slice(0,110));
                 if(res.ok())assert.ok((await studio.locator('#ideaText').inputValue()).length>10);
               }
-              await tap('Section');await studio.locator('#c').click();await studio.locator('#prompt').fill('Make the red area blue');
+              await tap('Section');await studio.locator('#c').click();await studio.locator('#prompt').fill('Make the red area blue'); await studio.waitForFunction(()=>!document.querySelector('#inputView').hidden);assert.deepEqual(await studio.evaluate(()=>[document.querySelector('#inputView').width,document.querySelector('#inputView').height]),[512,512]);await studio.evaluate(()=>{window.__sectionBefore=x.getImageData(0,0,c.width,c.height).data;window.__sectionMask=mask.getContext('2d').getImageData(0,0,mask.width,mask.height).data});
               await studio.locator('#run').click();await done();
               console.log('Studio QA section',await info());
-              assert.match(await info(),/Section edited/);
+              assert.match(await info(),/Section edited/); const q=await studio.evaluate(()=>{let d=x.getImageData(0,0,c.width,c.height).data,n=0;for(let i=0;i<d.length;i++)if(d[i]!==__sectionBefore[i]){if(!__sectionMask[(i&~3)+3])return -1;n++}return n});console.log('Section pixel check',q);assert.ok(q>0);
               assert.equal(await studio.evaluate(()=>x.getImageData(10,10,1,1).data[0]),136);
               await tap('AI Expand');await tap('Expand photo');await done();
               console.log('Studio QA expand',await info());assert.equal(await studio.evaluate(()=>c.width),332);
