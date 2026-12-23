@@ -75,6 +75,40 @@ jobs:
           console.log('PASS live edit metrics',proof);
           assert.ok(proof.locked>4000&&proof.changed>1000);assert.equal(proof.leaks,0);
           await page.screenshot({path:'photoaix-live-edit.png',fullPage:true});
+          for(const width of [998,390]){
+            const studio=await browser.newPage({viewport:{width,height:880},hasTouch:width===390});
+            const faults=[];studio.on('pageerror',e=>faults.push(e.message));
+            const res=await studio.goto('https://photoaix-studio-new.dfsjoey.workers.dev/purple');
+            assert.equal(res.status(),200);
+            await studio.getByText('A.I. photo editing on E.Z. mode.',{exact:true}).waitFor();
+            await studio.screenshot({path:'photoaix-home-'+width+'.png'});
+            const image=await studio.evaluate(()=>{const a=document.createElement('canvas');a.width=a.height=256;const x=a.getContext('2d');x.fillStyle='red';x.fillRect(0,0,256,256);x.fillStyle='#89a';x.fillRect(5,5,30,30);return a.toDataURL().split(',')[1]});
+            await studio.locator('#file').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+            await studio.locator('#grid button').first().waitFor();
+            assert.equal(await studio.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+            await studio.getByRole('button',{name:'Imagine',exact:true}).click();
+            await studio.locator('#prompt').fill('Change the red area to solid blue');
+            await studio.locator('#c').click();
+            if(width===390){
+              const pending=studio.waitForResponse(r=>r.url().endsWith('/api/edit'),{timeout:125000});
+              await studio.locator('#run').click();
+              const reply=await pending;assert.equal(reply.status(),200);
+              await studio.waitForFunction(()=>document.getElementById('status').innerText==='AI replace complete');
+              const results=await studio.evaluate(()=>{
+                let untouched=0,leaks=0,changes=0;const data=x.getImageData(0,0,256,256).data;
+                for(let y=0;y<256;y++)for(let z=0;z<256;z++){
+                  const idx=4*(256*y+z),dark=y>=5&&y<35&&z>=5&&z<35;
+                  const changed=(dark?[136,153,170,255]:[255,0,0,255]).some((v,j)=>data[idx+j]!==v);
+                  if(Math.hypot(z-128,y-128)>21){untouched++;if(changed)leaks++}else if(changed)changes++
+                }
+                return {untouched,leaks,changes}
+              });
+              console.log('Purple live pixel comparison',results);
+              assert.equal(results.leaks,0);assert.ok(results.changes>0);
+            }
+            await studio.screenshot({path:'photoaix-purple-'+width+'.png',fullPage:true});
+            assert.deepEqual(faults,[]);console.log('PASS purple live',width);await studio.close();
+          }
           await browser.close();
           JS
       - uses: actions/upload-artifact@v4
