@@ -1,0 +1,19 @@
+name: PhotoAIX live verification
+on:
+  push:
+    branches: [photoaix-cloudflare-test]
+    paths: ['.github/workflows/photoaix-live-test.yml']
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify deployed UI
+        run: |
+          curl -fsS --max-time 30 https://photoaix-studio-new.dfsjoey.workers.dev/ -o page.html
+          grep -q 'PHOTO<b>AI</b>X' page.html
+          grep -q 'viewport' page.html
+      - name: Verify deployed generation
+        run: |
+          curl -fsS --max-time 120 -H 'Content-Type: application/json' -d '{"prompt":"A red geometric cube on a white background"}' https://photoaix-studio-new.dfsjoey.workers.dev/api/generate -o image.json
+          python -c 'import json,base64; b=base64.b64decode(json.load(open("image.json"))["image"],validate=True); assert len(b)>1000; print("Live image bytes:",len(b))'
