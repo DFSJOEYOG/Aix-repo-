@@ -1,0 +1,42 @@
+name: PhotoAIX iPhone WebKit
+on:
+  push:
+    branches: [photoaix-cloudflare-test]
+    paths: ['.github/workflows/photoaix-ios.yml']
+  workflow_dispatch:
+jobs:
+  ios:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install playwright && npx playwright install --with-deps webkit
+      - run: |
+          node <<'EOF'
+          const {webkit,devices}=require('playwright'),assert=require('node:assert/strict');
+          (async()=>{
+          const browser=await webkit.launch();
+          const page=await browser.newPage({...devices['iPhone 15 Pro Max'],viewport:{width:440,height:956},deviceScaleFactor:3});
+          const errors=[];page.on('pageerror',e=>errors.push(e.message));
+          await page.goto('https://photoaix-studio-new.dfsjoey.workers.dev');
+          await page.locator('#c').waitFor();
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'horizontal overflow');
+          await page.evaluate(()=>{c.width=100;c.height=80;ctx.fillStyle='red';ctx.fillRect(0,0,100,80);ctx.fillStyle='blue';ctx.fillRect(30,20,40,40)});
+          await page.locator('#rotate').tap();assert.equal(await page.evaluate(()=>c.width),80);
+          await page.locator('#undo').tap();assert.equal(await page.evaluate(()=>c.width),100);
+          await page.locator('#cutout').tap();assert.equal(await page.evaluate(()=>ctx.getImageData(0,0,1,1).data[3]),0);
+          await page.locator('#stName').fill('iPhone test');await page.locator('#stickerSave').tap();assert.equal(await page.evaluate(()=>library().some(x=>x.name==='iPhone test')),true);
+          await page.reload();assert.equal(await page.evaluate(()=>library().some(x=>x.name==='iPhone test')),true);
+          await page.locator('#stickerLoad').tap();
+          await page.screenshot({path:'iphone-webkit.png',fullPage:true});
+          assert.deepEqual(errors,[]);
+          console.log('PASS WebKit mobile layout, tap controls, rotate, undo, cutout, persistent sticker library and JavaScript errors');
+          await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-webkit
+          path: iphone-webkit.png
