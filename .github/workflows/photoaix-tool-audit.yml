@@ -1,0 +1,57 @@
+name: PhotoAIX tool audit
+on:
+  push:
+    branches: [photoaix-cloudflare-test]
+    paths: ['.github/workflows/photoaix-tool-audit.yml','photoaix-worker/**']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install playwright && npx playwright install --with-deps chromium
+      - run: |
+          cat > audit.cjs <<'EOF'
+          const {chromium}=require('playwright');
+          const fs=require('fs'),assert=require('node:assert/strict');
+          (async()=>{
+          const browser=await chromium.launch({headless:true});let failures=0;
+          const html=fs.readFileSync('photoaix-worker/src/index.js','utf8').split('const HTML=`')[1].split('`;')[0];
+          for(const width of [1440,390]){
+          const page=await browser.newPage({viewport:{width,height:900},hasTouch:width===390});
+          await page.route('http://editor.test/',r=>r.fulfill({contentType:'text/html',body:html}));
+          await page.goto('http://editor.test/');
+          const test=async(name,fn)=>{try{await page.evaluate(()=>{c.width=100;c.height=80;ctx.fillStyle='red';ctx.fillRect(0,0,100,80);ctx.fillStyle='blue';ctx.fillRect(30,20,40,40);protectedPixels.clear();rect=null;history=[];reset()});await fn();console.log('PASS',width,name)}catch(e){failures++;console.log('FAIL',width,name,e.message)}};
+          const click=id=>page.locator('#'+id).click();
+          const pixel=(x,y)=>page.evaluate(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data),[x,y]);
+          await test('rotate and undo',async()=>{await click('rotate');assert.equal(await page.evaluate(()=>c.width),80);await click('undo');assert.equal(await page.evaluate(()=>c.width),100)});
+          await test('flip',async()=>{await page.evaluate(()=>{ctx.fillStyle='lime';ctx.fillRect(0,0,10,10)});await click('flip');assert.equal((await pixel(99,0))[1],255)});
+          await test('crop',async()=>{await page.evaluate(()=>rect={a:{x:10,y:10},b:{x:60,y:50}});await click('cropApply');assert.equal(await page.evaluate(()=>c.width),50)});
+          await test('expand canvas',async()=>{await click('expand');assert.equal(await page.evaluate(()=>c.width),125)});
+          await test('resize',async()=>{await click('upscale');assert.equal(await page.evaluate(()=>c.width),200)});
+          await test('background removal',async()=>{await click('cutout');assert.equal((await pixel(0,0))[3],0);assert.equal((await pixel(50,40))[3],255)});
+          await test('color fill',async()=>{await page.evaluate(()=>{choose('Color fill');$('color').value='#00ff00';flood({x:0,y:0})});assert.equal((await pixel(0,0))[1],255);assert.equal((await pixel(50,40))[2],255)});
+          await test('erase',async()=>{await page.evaluate(()=>{choose('Erase');$('power').value=100;brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[3],0)});
+          await test('color brush',async()=>{await page.evaluate(()=>{choose('Color brush');$('color').value='#00ff00';$('power').value=100;brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[1],255)});
+          await test('protect',async()=>{await page.evaluate(()=>{choose('Protect');brush({x:50,y:40},{x:50,y:40});choose('Erase');brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[3],255)});
+          await test('clone',async()=>{await page.evaluate(()=>{choose('Clone');source={x:0,y:0};$('power').value=100;brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[0],255)});
+          for(const mode of ['Stretch','Inflate','Squeeze','Swirl','Blemish smooth'])await test(mode,async()=>{assert.equal(await page.evaluate(m=>{choose(m);$('power').value=100;const before=c.toDataURL();brush({x:30,y:40},{x:15,y:40});return before!==c.toDataURL()},mode),true)});
+          await test('restore',async()=>{await page.evaluate(()=>{original=ctx.getImageData(0,0,c.width,c.height);choose('Erase');brush({x:50,y:40},{x:50,y:40});choose('Restore');brush({x:50,y:40},{x:50,y:40})});assert.equal((await pixel(50,40))[3],255)});
+          await test('sharpen',async()=>{await page.evaluate(()=>{ctx.fillStyle='#888';ctx.fillRect(29,20,1,40)});const before=await page.evaluate(()=>c.toDataURL());await click('detail');assert.notEqual(await page.evaluate(()=>c.toDataURL()),before)});
+          await test('sticker library save and delete',async()=>{await page.evaluate(()=>localStorage.removeItem(libraryKey));await page.locator('#stName').fill('Audit sticker');await click('stickerSave');assert.equal(await page.evaluate(()=>library().length),1);await click('stDelete');assert.equal(await page.evaluate(()=>library().length),0)});
+          await test('prompt builder',async()=>{await page.locator('#prompt').fill('red cube');await click('promptBuild');assert.match(await page.locator('#prompt').inputValue(),/composition/)});
+          await test('ideas',async()=>{await click('ideas');assert.match(await page.locator('#prompt').inputValue(),/composition/)});
+          await page.screenshot({path:'audit-'+width+'.png',fullPage:true});await page.close();
+          }
+          await browser.close();if(failures)process.exitCode=1;
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          EOF
+          node audit.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-screenshots
+          path: audit-*.png
