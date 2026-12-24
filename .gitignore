@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+data/
+models/
+loras/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+node_modules/
